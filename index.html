@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Cổng dữ liệu tàu</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="app-title">Cổng dữ liệu tàu</h1>
+    <div class="topbar-actions">
+      <span id="status" class="status"></span>
+      <button id="btn-reload" type="button">Tải lại</button>
+      <button id="btn-settings" type="button">Cài đặt</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="overview" type="button">Tổng quan tàu</button>
+    <button class="tab" data-view="expiring" type="button">Sắp hết hạn</button>
+    <button class="tab" data-view="crew" type="button">Thuyền viên theo tàu</button>
+    <button class="tab" data-view="search" type="button">Tìm kiếm chung</button>
+    <button class="tab" data-view="check" type="button">Kiểm tra dữ liệu</button>
+  </nav>
+
+  <main id="view"></main>
+
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Cài đặt kết nối</h2>
+      <p class="hint">Link và token chỉ lưu trên trình duyệt này, không gửi lên GitHub.</p>
+      <fieldset>
+        <legend>Hệ thống giấy tờ tàu</legend>
+        <label>Link Web App (/exec)<input name="giayToApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+        <label>Token<input name="giayToToken" type="password" autocomplete="off"></label>
+      </fieldset>
+      <fieldset>
+        <legend>Hệ thống nhân sự tàu</legend>
+        <label>Link Web App (/exec)<input name="nhanSuApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+        <label>Token<input name="nhanSuToken" type="password" autocomplete="off"></label>
+      </fieldset>
+      <label>Cảnh báo trước khi hết hạn (ngày)<input name="expiryWarningDays" type="number" min="1" max="730"></label>
+      <label class="inline"><input name="demo" type="checkbox"> Dùng dữ liệu mẫu (xem thử)</label>
+      <div class="dialog-actions">
+        <button type="button" id="btn-clear">Xóa cài đặt</button>
+        <button value="cancel" type="submit" formnovalidate>Hủy</button>
+        <button value="save" type="submit" class="primary">Lưu</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="config.js"></script>
+  <script src="demo-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
