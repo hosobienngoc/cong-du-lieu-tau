@@ -37,15 +37,17 @@ Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** 
 
 ## Các màn hình
 
-Giao diện theo nhận diện Bien Ngoc Cruises (logo trong `assets/`, màu đỏ rượu vang `#8B1E2E`), menu bên trái kiểu CRM, chạy tốt trên điện thoại.
+Giao diện theo nhận diện Bien Ngoc Cruises (logo trong `assets/`, màu đỏ rượu vang `#8B1E2E`), menu bên trái kiểu CRM, tự co giãn theo màn hình lớn, laptop, máy tính bảng và điện thoại. Có đăng nhập và phân quyền.
 
 | Menu | Nội dung |
 |---|---|
-| Bảng điều khiển | Thẻ số liệu, danh sách cần xử lý, chuyến hôm nay, tình trạng thời hạn, thuyền viên theo tàu |
+| Bảng điều khiển | Lời chào, thẻ số liệu, lịch tháng, danh sách cần xử lý, chuyến hôm nay, tình trạng thời hạn, thuyền viên theo tàu |
 | Đội tàu → chi tiết tàu | Thẻ từng tàu; trang tàu có thông tin, hồ sơ giấy tờ, thuyền viên, chuyến hôm nay |
 | Thuyền viên → hồ sơ thuyền viên | Lọc theo tàu, bộ phận, tình trạng; hồ sơ cá nhân, công việc, hợp đồng, chứng chỉ |
 | Hồ sơ giấy tờ | Bảng phủ loại giấy tờ × tàu (thiếu / quá hạn / sắp hết) và danh sách hồ sơ có lọc |
+| Lịch tháng | Giấy tờ hết hạn, lịch nghỉ dự kiến và thực tế, bật/tắt theo nhu cầu |
 | Chuyến hôm nay | Phân công thuyền viên từng tàu |
+| Tài khoản & phân quyền | (Quản trị) thêm, sửa vai trò, khóa, đặt lại mật khẩu |
 | Hạn & cảnh báo | Giấy tờ, chứng chỉ, hợp đồng quá hạn hoặc sắp hết hạn |
 | Chất lượng dữ liệu | Mã tàu lệch giữa 2 hệ thống, thiếu giấy tờ bắt buộc, thiếu CCCD/điện thoại, ngày sai định dạng |
 | Ô tìm kiếm trên cùng | Tìm một lần trên cả 2 hệ thống (gõ không dấu cũng được) |
@@ -56,33 +58,52 @@ Mở `index.html` khi chưa cài đặt sẽ thấy **dữ liệu mẫu** để 
 
 ---
 
-## Bước 1. Tạo API (khoảng 10 phút)
+## Bước 1. Cài API (Apps Script)
 
 Dùng **tài khoản Google có quyền xem cả 2 file Sheet**.
 
-1. Vào <https://script.google.com> → **Dự án mới (New project)**. Đặt tên, ví dụ `Api_CongChung`.
-2. Xóa nội dung mặc định, dán toàn bộ file [`apps-script/Api_CongChung.gs`](apps-script/Api_CongChung.gs). Hai ID file Sheet đã điền sẵn.
-3. **Project Settings (bánh răng) → Script Properties → Add script property**
-   - Property: `API_TOKEN`
-   - Value: một chuỗi ngẫu nhiên dài (ví dụ 32 ký tự). Giữ bí mật.
-4. Quay lại trình soạn thảo, chọn hàm `cong_test` → **Run** → cấp quyền đọc Google Sheets.
-   Xem **Execution log**: phải thấy số tàu, số hồ sơ, số thuyền viên và `Lỗi: []`.
-5. **Deploy → New deployment → loại Web app**
-   - Execute as: **Me**
-   - Who has access: **Anyone**
-   - Bấm Deploy, chép **Web app URL** (kết thúc bằng `/exec`).
+1. Vào <https://script.google.com> → mở dự án `Api_CongChung` (hoặc tạo dự án mới).
+2. Xóa nội dung cũ, dán toàn bộ file [`apps-script/Api_CongChung.gs`](apps-script/Api_CongChung.gs).
+3. Chọn hàm **`cong_setup`** → **Run** → cấp quyền (đọc Sheet, tạo file tài khoản).
+   Execution log hiện: link file `CongDuLieuTau_TaiKhoan`, tài khoản `admin` và **mật khẩu tạm**. Ghi lại mật khẩu tạm.
+4. (Tùy chọn) Chọn hàm `cong_test` → **Run** để kiểm tra đọc dữ liệu, kể cả lịch nghỉ.
+5. **Deploy → Manage deployments → Edit (bút chì) → Version: New version → Deploy** (lần đầu thì *New deployment → Web app*, Execute as **Me**, Who has access **Anyone**).
+   Link `/exec` giữ nguyên nếu sửa deployment cũ.
+6. Script Property `API_TOKEN` của bản cũ không còn dùng, có thể xóa.
 
-> "Anyone" nghĩa là ai có link cũng gọi được, nhưng không có token đúng thì chỉ nhận "Sai token". Dữ liệu chỉ ra ngoài khi có token.
+> Quên mật khẩu admin: chạy lại `cong_setup`, admin sẽ nhận mật khẩu tạm mới.
 
-Sau này sửa code script thì phải **Deploy → Manage deployments → Edit → Version: New version → Deploy**, link giữ nguyên.
+## Bước 2. Đăng nhập và tạo tài khoản
 
-## Bước 2. Mở cổng và nhập kết nối
+1. Mở cổng. Lần đầu bấm **Cài đặt máy chủ** ở màn hình đăng nhập, dán link `/exec`.
+   (Hoặc ghi link vào `apiUrl` trong `config.js` để mọi người không phải nhập.)
+2. Đăng nhập `admin` bằng mật khẩu tạm → đặt mật khẩu mới (ít nhất 8 ký tự).
+3. Vào **Tài khoản & phân quyền** → **Thêm tài khoản**, chọn vai trò và phạm vi tàu. Cổng hiện mật khẩu tạm một lần để gửi cho người dùng.
 
-1. Mở trang cổng → **Cài đặt**.
-2. Dán link `/exec` và token, bỏ chọn **Dùng dữ liệu mẫu** → **Lưu**.
-3. Link và token chỉ lưu trên trình duyệt đó, **không** nằm trong repo. Mỗi máy nhập một lần.
+### Vai trò
 
-Có thể ghi sẵn link (không ghi token) vào `config.js` để người dùng chỉ phải nhập token.
+| Vai trò | Được xem |
+|---|---|
+| Quản trị hệ thống | Mọi dữ liệu, thông tin cá nhân đầy đủ, quản trị tài khoản |
+| Ban quản lý | Mọi dữ liệu, thông tin cá nhân đầy đủ |
+| Phụ trách giấy tờ | Đội tàu, hồ sơ giấy tờ (không thấy thuyền viên) |
+| Phụ trách nhân sự | Thuyền viên, chuyến, lịch nghỉ, thông tin cá nhân (không thấy giấy tờ tàu) |
+| Thuyền trưởng / Tàu | Chỉ tàu được gán: giấy tờ, thuyền viên (chỉ số điện thoại), chuyến, lịch nghỉ |
+
+Bất kỳ vai trò nào cũng có thể giới hạn thêm theo danh sách tàu. Đổi vai trò hay khóa tài khoản có hiệu lực ngay ở lần tải dữ liệu tiếp theo. Sửa bảng `ROLES` trong script để đổi quyền.
+
+### Bảo mật
+
+- Quyền được kiểm tra **ở máy chủ** (Apps Script): dữ liệu ngoài quyền không được gửi về trình duyệt.
+- Mật khẩu lưu dạng băm SHA-256 có muối; sai 5 lần khóa 15 phút; phiên đăng nhập hết hạn sau 6 giờ.
+- Nhật ký đăng nhập và thay đổi tài khoản ở tab `NhatKy` của file `CongDuLieuTau_TaiKhoan`.
+
+### Lịch tháng
+
+- **Giấy tờ hết hạn**: giấy tờ tàu, chứng chỉ và hợp đồng thuyền viên theo ngày hết hạn.
+- **Nghỉ dự kiến**: đơn trong tab `BaoNghi` (đã duyệt; đơn chờ duyệt có viền đứt).
+- **Nghỉ thực tế**: ngày công trong tab `SuaCong` có mã `RO` hoặc `X` (sửa `actualLeaveCodes` trong script nếu cần).
+- Bật/tắt từng loại bằng các nút màu và lọc theo tàu; lựa chọn được nhớ trên trình duyệt.
 
 ## Bước 3. Đưa cổng lên mạng
 

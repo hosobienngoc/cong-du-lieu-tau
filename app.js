@@ -2,62 +2,73 @@
   'use strict';
 
   // =====================================================================
-  //  DỮ LIỆU & CÀI ĐẶT
+  //  CÀI ĐẶT, PHIÊN ĐĂNG NHẬP, GỌI API
   // =====================================================================
-  var STORAGE_KEY = 'congDuLieuTau.settings.v2';
   var cfg = window.PORTAL_CONFIG || {};
-  var state = {
-    ships: [], shipMap: {},
-    documents: [], docTypes: [],
-    crew: [], crewMap: {},
-    todayTrip: null, leaveMap: {},
-    errors: [], today: '', loadedAt: null, loading: true,
-    f: { shipView: 'cards', crewShip: '', crewStatus: 'active', crewDept: '', crewQ: '', docShip: '', docType: '', docState: '', docQ: '', alertShip: '', alertKind: '', alertRange: 'all', search: '' },
-    tab: {}
-  };
+  var KEY_SERVER = 'congDuLieuTau.server', KEY_SESSION = 'congDuLieuTau.session', KEY_PREFS = 'congDuLieuTau.prefs', KEY_OLD = 'congDuLieuTau.settings.v2';
 
-  function loadSettings() {
-    var saved = {};
-    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) { saved = {}; }
-    return {
-      apiUrl: saved.apiUrl || cfg.apiUrl || '',
-      apiToken: saved.apiToken || '',
-      expiryWarningDays: Number(saved.expiryWarningDays || cfg.expiryWarningDays || 60),
-      // Chỉ dùng dữ liệu mẫu khi chưa có link API, hoặc người dùng chủ động bật.
-      useDemo: !!saved.useDemo,
-      demo: !!saved.useDemo || !(saved.apiUrl || cfg.apiUrl)
-    };
-  }
-  var settings = loadSettings();
-  function saveSettings(s) { localStorage.setItem(STORAGE_KEY, JSON.stringify(s)); settings = loadSettings(); }
+  function readJson(k, d) { try { return JSON.parse(localStorage.getItem(k) || '') || d; } catch (e) { return d; } }
+  // Chuyển link API đã lưu ở bản cũ sang khóa mới.
+  (function migrate() {
+    var old = readJson(KEY_OLD, null);
+    if (old && old.apiUrl && !localStorage.getItem(KEY_SERVER)) localStorage.setItem(KEY_SERVER, old.apiUrl);
+    if (old) localStorage.removeItem(KEY_OLD);
+  })();
+  function apiUrl() { return localStorage.getItem(KEY_SERVER) || cfg.apiUrl || ''; }
+  var prefs = Object.assign({ warnDays: cfg.expiryWarningDays || 60, cal: { doc: true, plan: true, actual: true }, calShip: '' }, readJson(KEY_PREFS, {}));
+  function savePrefs() { localStorage.setItem(KEY_PREFS, JSON.stringify(prefs)); }
+  var settings = { get expiryWarningDays() { return Number(prefs.warnDays) || 60; } };
 
-  function fetchData() {
-    if (settings.demo) return Promise.resolve(window.DEMO_DATA);
-    var url = settings.apiUrl + (settings.apiUrl.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(settings.apiToken || '');
-    return fetch(url, { redirect: 'follow' })
-      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+  var session = readJson(KEY_SESSION, null); // { token, user, demo }
+  function saveSession(s) { session = s; if (s) localStorage.setItem(KEY_SESSION, JSON.stringify(s)); else localStorage.removeItem(KEY_SESSION); }
+  function perms() { return (session && session.user && session.user.perms) || {}; }
+  function can(p) { return !!perms()[p]; }
+  function fullInfo() { return perms().personal === 'full'; }
+
+  function api(action, payload) {
+    var url = apiUrl();
+    if (!url) return Promise.reject(new Error('Chưa cài đặt địa chỉ máy chủ (link /exec của Apps Script).'));
+    var body = Object.assign({ action: action, token: session && session.token }, payload || {});
+    // Gửi dạng text/plain để trình duyệt không cần hỏi trước (CORS) khi gọi Apps Script.
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' })
+      .then(function (r) { if (!r.ok) throw new Error('Máy chủ trả lỗi HTTP ' + r.status); return r.text(); })
       .then(function (t) {
         var j;
-        try { j = JSON.parse(t); } catch (e) { throw new Error('Không nhận được JSON. Kiểm tra Web App đã triển khai với quyền "Anyone" chưa.'); }
-        if (!j.ok) throw new Error(j.error || 'Lỗi không rõ');
+        try { j = JSON.parse(t); } catch (e) { throw new Error('Máy chủ không trả JSON. Kiểm tra Web App đã triển khai bản mới với quyền "Anyone".'); }
+        if (!j.ok) { var err = new Error(j.error || 'Lỗi không rõ'); err.code = j.code; throw err; }
         return j;
       });
   }
 
-  function loadAll() {
+  var state = {
+    ships: [], shipMap: {},
+    documents: [], docTypes: [],
+    crew: [], crewMap: {},
+    todayTrip: null, leaveMap: {}, leaves: [], attendance: [],
+    errors: [], today: '', loadedAt: null, loading: true,
+    f: { shipView: 'cards', crewShip: '', crewStatus: 'active', crewDept: '', crewQ: '', docShip: '', docType: '', docState: '', docQ: '', alertShip: '', alertKind: '', alertRange: 'all', search: '' },
+    tab: {},
+    cal: { y: new Date().getFullYear(), m: new Date().getMonth(), sel: '' },
+    users: null, roles: []
+  };
+
+  function loadAll(nocache) {
     state.loading = true;
     setStatus('Đang tải…', 'loading');
-    return fetchData().then(function (data) {
+    var p = session.demo ? Promise.resolve(window.DEMO_DATA) : api('data', { nocache: !!nocache });
+    return p.then(function (data) {
+      if (data.user) { session.user = data.user; saveSession(session); }
       merge(data);
       state.errors = (data.errors || []).slice();
       state.loadedAt = new Date();
-      setStatus((settings.demo ? 'Dữ liệu mẫu · ' : 'Đã đồng bộ ') + state.loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }), settings.demo ? 'demo' : '');
+      setStatus((session.demo ? 'Dữ liệu mẫu · ' : 'Đã đồng bộ ') + state.loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }), session.demo ? 'demo' : '');
     }).catch(function (e) {
-      merge({});
+      if (e.code === 'AUTH') { logout(e.message); throw e; }
+      if (e.code === 'MUST_CHANGE') { showChangePassword(true); throw e; }
       state.errors = [e.message];
       state.loadedAt = state.loadedAt || new Date();
       setStatus('Lỗi tải dữ liệu', 'err');
-    }).then(function () { state.loading = false; render(); });
+    }).then(function () { state.loading = false; render(); }, function () {});
   }
 
   function merge(data) {
@@ -84,6 +95,8 @@
     state.todayTrip = ns.todayTrip || null;
     state.leaveMap = {};
     (ns.onLeave || []).forEach(function (l) { state.leaveMap[l.crewId] = l; });
+    state.leaves = ns.leaves || [];
+    state.attendance = ns.attendance || [];
     state.today = data.today || '';
   }
 
@@ -231,7 +244,16 @@
     alert: '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.5v.01"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
     leave: '<path d="M4 19h16"/><path d="M6 19c0-4 2.7-7 6-7s6 3 6 7"/><path d="M12 3v3M5 6l2 2M19 6l-2 2"/>',
-    anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 10h8"/><path d="M4 13c0 4.4 3.6 8 8 8s8-3.6 8-8"/>'
+    anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14M8 10h8"/><path d="M4 13c0 4.4 3.6 8 8 8s8-3.6 8-8"/>',
+    key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M14.5 8.5l2.5 2.5"/>',
+    logout: '<path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M10 16l-4-4 4-4M6 12h10"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    left: '<path d="m15 5-7 7 7 7"/>',
+    right: '<path d="m9 5 7 7-7 7"/>',
+    edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>',
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>',
+    eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function icon(name) {
     return '<span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg></span>';
@@ -320,15 +342,21 @@
     var onTrip = 0; tripShips.forEach(function (k) { onTrip += (trip.boats[k].crew || []).length; });
     var missingTotal = 0; state.ships.forEach(function (s) { if (s.inGiayTo) missingTotal += missingRequired(s.shipCode).length; });
 
-    var h = pageHead('Bảng điều khiển', 'Hôm nay ' + (state.today ? fmtDate(state.today) : todayStr()) + ' · dữ liệu gộp từ hệ thống giấy tờ và nhân sự');
+    var u = session.user || {}, hour = new Date().getHours();
+    var greet = hour < 11 ? 'Chào buổi sáng' : hour < 14 ? 'Chào buổi trưa' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+    var h = '<section class="hero"><div style="position:relative;z-index:1"><h1>' + greet + ', ' + esc(u.name || u.username || '') + '</h1><p>Hôm nay ' + (state.today ? fmtDate(state.today) : todayStr()) +
+      ' · ' + esc(u.roleLabel || '') + (u.ships && u.ships.length ? ' · Tàu ' + esc(u.ships.join(', ')) : '') + '</p></div><div class="hero-stats">' +
+      (can('trips') ? '<a class="hero-stat" href="#/chuyen-hom-nay"><b>' + tripShips.length + '</b><span>tàu chạy hôm nay</span></a><a class="hero-stat" href="#/chuyen-hom-nay"><b>' + onTrip + '</b><span>người đi chuyến</span></a>' : '') +
+      ((can('docs') || can('crew')) ? '<a class="hero-stat" href="#/canh-bao"><b>' + overdue.length + '</b><span>mục quá hạn</span></a>' : '') + '</div></section>';
     h += '<div class="kpis">' +
-      kpi('Đội tàu', state.ships.length, 'ship', '', tripShips.length + ' tàu chạy hôm nay', '#/tau') +
-      kpi('Thuyền viên đang làm', active.length, 'users', '', onTrip + ' người đi chuyến hôm nay', '#/thuyen-vien') +
-      kpi('Nghỉ phép hôm nay', leaveCount, 'leave', leaveCount ? 'warn' : '', 'đơn đã được duyệt', '#/thuyen-vien') +
-      kpi('Hồ sơ tàu hiện hành', state.documents.length, 'file', missingTotal ? 'danger' : '', missingTotal ? missingTotal + ' giấy tờ bắt buộc còn thiếu' : 'đủ giấy tờ bắt buộc', '#/giay-to') +
-      kpi('Sắp hết hạn', soon.length, 'bell', soon.length ? 'warn' : 'ok', 'trong ' + W + ' ngày tới', '#/canh-bao') +
-      kpi('Đã quá hạn', overdue.length, 'alert', overdue.length ? 'danger' : 'ok', 'giấy tờ, chứng chỉ, hợp đồng', '#/canh-bao') +
+      kpi('Đội tàu', state.ships.length, 'ship', '', can('trips') ? tripShips.length + ' tàu chạy hôm nay' : 'trong phạm vi của bạn', '#/tau') +
+      (can('crew') ? kpi('Thuyền viên đang làm', active.length, 'users', '', can('trips') ? onTrip + ' người đi chuyến hôm nay' : '', '#/thuyen-vien') : '') +
+      (can('leave') ? kpi('Nghỉ phép hôm nay', leaveCount, 'leave', leaveCount ? 'warn' : '', 'đơn đã được duyệt', '#/lich') : '') +
+      (can('docs') ? kpi('Hồ sơ tàu hiện hành', state.documents.length, 'file', missingTotal ? 'danger' : '', missingTotal ? missingTotal + ' giấy tờ bắt buộc còn thiếu' : 'đủ giấy tờ bắt buộc', '#/giay-to') : '') +
+      ((can('docs') || can('crew')) ? kpi('Sắp hết hạn', soon.length, 'bell', soon.length ? 'warn' : 'ok', 'trong ' + W + ' ngày tới', '#/canh-bao') +
+        kpi('Đã quá hạn', overdue.length, 'alert', overdue.length ? 'danger' : 'ok', 'giấy tờ, chứng chỉ, hợp đồng', '#/canh-bao') : '') +
       '</div>';
+    if (can('docs') || can('leave')) h += '<section class="panel mb" id="cal-panel">' + calendarHtml(true) + '</section>';
 
     // Cần xử lý: quá hạn và sắp hết hạn, gần nhất trước
     var todo = all.filter(function (x) { return x.days !== null && x.days <= W; }).slice(0, 8);
@@ -372,14 +400,14 @@
         (bt.guests ? ' <span class="badge info plain">' + esc(bt.guests) + ' khách</span>' : '') + '</li>';
     }).join('') + '</ul>' : '<div class="empty">Chưa có phân công chuyến hôm nay.</div>';
 
-    h += '<div class="grid cols-3-2 mb">' +
-      panel('Cần xử lý', todoHtml, { flush: true, link: ['#/canh-bao', 'Xem tất cả'] }) +
-      panel('Chuyến hôm nay ' + (trip ? (trip.locked ? '<span class="badge ok">Đã chốt</span>' : '<span class="badge warn">Chưa chốt</span>') : ''), tripHtml, { flush: true, link: ['#/chuyen-hom-nay', 'Chi tiết'] }) +
-      '</div>';
-    h += '<div class="grid cols-2">' +
-      panel('Tình trạng thời hạn', stack + '<div style="margin:16px -18px -16px">' + table(['Loại', { label: 'Tổng', cls: 'num' }, { label: 'Sắp hết hạn', cls: 'num' }, { label: 'Quá hạn', cls: 'num' }], byKind) + '</div>') +
-      panel('Thuyền viên đang làm theo tàu', bars, { link: ['#/tau', 'Đội tàu'] }) +
-      '</div>';
+    var row1 = [];
+    if (can('docs') || can('crew')) row1.push(panel('Cần xử lý', todoHtml, { flush: true, link: ['#/canh-bao', 'Xem tất cả'] }));
+    if (can('trips')) row1.push(panel('Chuyến hôm nay ' + (trip ? (trip.locked ? '<span class="badge ok">Đã chốt</span>' : '<span class="badge warn">Chưa chốt</span>') : ''), tripHtml, { flush: true, link: ['#/chuyen-hom-nay', 'Chi tiết'] }));
+    if (row1.length) h += '<div class="grid ' + (row1.length > 1 ? 'cols-3-2' : '') + ' mb">' + row1.join('') + '</div>';
+    var row2 = [];
+    if (can('docs') || can('crew')) row2.push(panel('Tình trạng thời hạn', stack + '<div style="margin:16px -20px -18px">' + table(['Loại', { label: 'Tổng', cls: 'num' }, { label: 'Sắp hết hạn', cls: 'num' }, { label: 'Quá hạn', cls: 'num' }], byKind.filter(function (r, i) { return i === 0 ? can('docs') : can('crew'); })) + '</div>'));
+    if (can('crew')) row2.push(panel('Thuyền viên đang làm theo tàu', bars, { link: ['#/tau', 'Đội tàu'] }));
+    if (row2.length) h += '<div class="grid ' + (row2.length > 1 ? 'cols-2' : '') + '">' + row2.join('') + '</div>';
     return h;
   };
 
@@ -434,7 +462,7 @@
     var s = state.shipMap[code];
     if (!s) return pageHead('Không tìm thấy tàu', '', '<a href="#/tau">Đội tàu</a>') + '<div class="panel"><div class="empty">Không có tàu mã "' + esc(code) + '".</div></div>';
     var m = shipSummary(s);
-    var tab = state.tab.ship || 'docs';
+    var tab = state.tab.ship || (can('docs') ? 'docs' : 'crew');
     var docs = state.documents.filter(function (d) { return d.shipCode === code; });
     var crew = state.crew.filter(function (c) { return c.shipCode === code && isActive(c); });
 
@@ -467,7 +495,7 @@
           return { href: '#/thuyen-vien/' + encodeURIComponent(x.crewId), cells: [personCell(c, x.crewId), esc(x.role || (c && c.position)), c && c.shipCode && c.shipCode !== code ? shipLink(c.shipCode) : '<span class="muted">Cùng tàu</span>'] };
         })) : '<div class="empty">Tàu không chạy chuyến hôm nay.</div>';
     }
-    var tabs = '<div class="tabs">' + [['docs', 'Hồ sơ giấy tờ (' + docs.length + ')'], ['crew', 'Thuyền viên (' + crew.length + ')'], ['trip', 'Chuyến hôm nay']].map(function (t) {
+    var tabs = '<div class="tabs">' + [['docs', 'Hồ sơ giấy tờ (' + docs.length + ')', can('docs')], ['crew', 'Thuyền viên (' + crew.length + ')', can('crew')], ['trip', 'Chuyến hôm nay', can('trips')]].filter(function (t) { return t[2]; }).map(function (t) {
       return '<button type="button" class="tab' + (tab === t[0] ? ' active' : '') + '" data-tab="ship" data-val="' + t[0] + '">' + t[1] + '</button>';
     }).join('') + '</div>';
     h += '<div class="grid cols-1-2">' + panel('Thông tin tàu', info) + '<section class="panel">' + tabs + body + '</section></div>';
@@ -496,11 +524,11 @@
       return { href: '#/thuyen-vien/' + encodeURIComponent(c.crewId), cells: [
         personCell(c),
         esc(c.position) + (c.concurrentRoles && c.concurrentRoles.length ? '<div class="sub">Kiêm: ' + esc(c.concurrentRoles.join(', ')) + '</div>' : ''),
-        shipLink(c.shipCode), { html: esc(c.phone), cls: 'nowrap' }, { html: esc(c.doc), cls: 'nowrap' }, { html: fmtDate(c.dob), v: sortKeyDate(c.dob), cls: 'nowrap' },
-        statusBadge(c), { html: nc ? '<div>' + esc(nc.name) + '</div>' + expiryBadge(nc.expiry) : '<span class="muted">—</span>', v: nc ? daysLeft(nc.expiry) : 1e9 }] };
+        shipLink(c.shipCode), { html: esc(c.phone), cls: 'nowrap' }].concat(fullInfo() ? [{ html: esc(c.doc), cls: 'nowrap' }, { html: fmtDate(c.dob), v: sortKeyDate(c.dob), cls: 'nowrap' }] : []).concat([
+        statusBadge(c), { html: nc ? '<div>' + esc(nc.name) + '</div>' + expiryBadge(nc.expiry) : '<span class="muted">—</span>', v: nc ? daysLeft(nc.expiry) : 1e9 }]) };
     });
     return pageHead('Thuyền viên', state.crew.filter(isActive).length + ' người đang làm việc · ' + Object.keys(state.leaveMap).length + ' người nghỉ phép hôm nay') +
-      panel('', table(['Họ tên', 'Chức danh', 'Tàu', 'Điện thoại', 'CCCD', 'Ngày sinh', 'Tình trạng', 'Chứng chỉ gần hết hạn'], rows, 'Không có thuyền viên phù hợp.'), { flush: true, toolbar: toolbar });
+      panel('', table(['Họ tên', 'Chức danh', 'Tàu', 'Điện thoại'].concat(fullInfo() ? ['CCCD', 'Ngày sinh'] : []).concat(['Tình trạng', 'Chứng chỉ gần hết hạn']), rows, 'Không có thuyền viên phù hợp.'), { flush: true, toolbar: toolbar });
   };
 
   // ---------- Hồ sơ thuyền viên ----------
@@ -514,8 +542,8 @@
       (trip ? ' <span class="badge info">Hôm nay đi tàu ' + esc(trip.shipCode) + (trip.role ? ' · ' + esc(trip.role) : '') + '</span>' : '') +
       (leave ? ' <span class="badge warn">Nghỉ ' + fmtDate(leave.from) + ' – ' + fmtDate(leave.to) + '</span>' : '') + '</div></div></div></section>';
 
-    var personal = dl([['Mã thuyền viên', esc(c.crewId)], ['Họ tên', esc(c.fullName)], ['Giới tính', esc(c.gender)], ['Ngày sinh', fmtDate(c.dob)], ['Số CCCD', esc(c.doc)],
-      ['Quốc tịch', esc(c.nationality)], ['Điện thoại', c.phone ? '<a href="tel:' + esc(String(c.phone).replace(/\s/g, '')) + '">' + esc(c.phone) + '</a>' : '']]);
+    var personal = dl([['Mã thuyền viên', esc(c.crewId)], ['Họ tên', esc(c.fullName)], ['Giới tính', esc(c.gender)]].concat(fullInfo() ? [['Ngày sinh', fmtDate(c.dob)], ['Số CCCD', esc(c.doc)]] : []).concat([
+      ['Quốc tịch', esc(c.nationality)], ['Điện thoại', c.phone ? '<a href="tel:' + esc(String(c.phone).replace(/\s/g, '')) + '">' + esc(c.phone) + '</a>' : '']]));
     var work = dl([['Tàu', shipLink(c.shipCode)], ['Chức danh', esc(c.position)], ['Kiêm nhiệm', esc((c.concurrentRoles || []).join(', '))], ['Bộ phận', esc(c.department)],
       ['Tình trạng', esc(statusVi(c.employmentStatus))], ['Ngày vào làm', fmtDate(c.hireDate)], ['Ngày nghỉ việc', fmtDate(c.terminationDate)]]);
     var contract = dl([['Số hợp đồng', esc(c.contractNumber)], ['Loại hợp đồng', esc(c.contractType)], ['Ngày ký', fmtDate(c.contractSigned)], ['Bắt đầu', fmtDate(c.contractStart)],
@@ -524,7 +552,7 @@
       return { cells: ['<b>' + esc(x.name) + '</b>', esc(x.number), esc(x.issuer), fmtDate(x.issued), { html: fmtDate(x.expiry), v: sortKeyDate(x.expiry), cls: 'nowrap' }, expiryBadge(x.expiry)] };
     }), 'Chưa có chứng chỉ.');
     h += '<div class="grid cols-2 mb">' + panel('Thông tin cá nhân', personal) + panel('Công việc', work) + '</div>';
-    h += '<div class="grid cols-1-2">' + panel('Hợp đồng lao động', contract) + panel('Bằng cấp & chứng chỉ', certTable, { flush: true }) + '</div>';
+    h += fullInfo() ? '<div class="grid cols-1-2">' + panel('Hợp đồng lao động', contract) + panel('Bằng cấp & chứng chỉ', certTable, { flush: true }) + '</div>' : panel('Bằng cấp & chứng chỉ', certTable, { flush: true });
     return h;
   };
 
@@ -660,13 +688,274 @@
       panel('Tàu (' + ships.length + ')', table(['Mã tàu', 'Tên tàu', 'Số đăng ký', 'Trạng thái'], ships.map(function (s) {
         return { href: '#/tau/' + encodeURIComponent(s.shipCode), cells: ['<b>' + esc(s.shipCode) + '</b>', esc(s.shipName), esc(s.regNo), esc(s.status)] };
       }), 'Không thấy tàu nào.'), { flush: true, cls: 'mb' }) +
-      panel('Thuyền viên (' + crew.length + ')', table(['Họ tên', 'Chức danh', 'Tàu', 'Điện thoại', 'CCCD', 'Tình trạng'], crew.map(function (c) {
-        return { href: '#/thuyen-vien/' + encodeURIComponent(c.crewId), cells: [personCell(c), esc(c.position), shipLink(c.shipCode), { html: esc(c.phone), cls: 'nowrap' }, { html: esc(c.doc), cls: 'nowrap' }, statusBadge(c)] };
+      panel('Thuyền viên (' + crew.length + ')', table(['Họ tên', 'Chức danh', 'Tàu', 'Điện thoại'].concat(fullInfo() ? ['CCCD'] : []).concat(['Tình trạng']), crew.map(function (c) {
+        return { href: '#/thuyen-vien/' + encodeURIComponent(c.crewId), cells: [personCell(c), esc(c.position), shipLink(c.shipCode), { html: esc(c.phone), cls: 'nowrap' }].concat(fullInfo() ? [{ html: esc(c.doc), cls: 'nowrap' }] : []).concat([statusBadge(c)]) };
       }), 'Không thấy thuyền viên nào.'), { flush: true, cls: 'mb' }) +
       panel('Giấy tờ (' + docs.length + ')', table(['Tàu', 'Tên giấy tờ', 'Số hiệu', 'Hết hạn', 'Tình trạng', 'File'], docs.map(function (d) {
         return { cells: [shipLink(d.shipCode), '<b>' + esc(d.docName) + '</b>', esc(d.docNumber), { html: fmtDate(d.expiryDate), cls: 'nowrap' }, expiryBadge(d.expiryDate), fileLinks(d.files)] };
       }), 'Không thấy giấy tờ nào.'), { flush: true });
   };
+
+  // ---------- Lịch tháng ----------
+  var DOW = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  function isoOf(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function isoFromAny(v) { var d = parseDate(v); return d ? isoOf(d) : ''; }
+
+  // Gom sự kiện theo ngày (iso) cho khoảng [fromIso, toIso].
+  function calendarEvents(fromIso, toIso) {
+    var ev = {}, ship = prefs.calShip;
+    function add(iso, e) { if (iso < fromIso || iso > toIso) return; (ev[iso] = ev[iso] || []).push(e); }
+    function shipOk(code) { return !ship || code === ship; }
+    if (prefs.cal.doc && (can('docs') || can('crew'))) {
+      allDeadlines().forEach(function (x) {
+        if (!shipOk(x.shipCode)) return;
+        if (x.kind === 'doc' && !can('docs')) return;
+        var iso = isoFromAny(x.date); if (!iso) return;
+        var who = x.kind === 'doc' ? 'Tàu ' + x.shipCode : x.person.fullName;
+        add(iso, { k: 'doc', over: x.state === 'overdue', label: (x.kind === 'doc' ? x.shipCode + ' · ' : '') + x.name + (x.kind !== 'doc' ? ' · ' + x.person.fullName : ''), title: x.name, sub: KIND_VI[x.kind] + ' · ' + who + (x.ref ? ' · số ' + x.ref : ''), href: x.href, badge: expiryBadge(x.date) });
+      });
+    }
+    if (can('leave')) {
+      if (prefs.cal.plan) state.leaves.forEach(function (l) {
+        var c = state.crewMap[l.crewId] || {}; if (!shipOk(c.shipCode)) return;
+        var a = parseDate(l.from), b = parseDate(l.to) || a; if (!a) return;
+        for (var d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) {
+          add(isoOf(d), { k: 'plan', pending: l.status !== 'approved', label: (c.fullName || l.crewId) + ' · ' + (l.type || 'Nghỉ'), title: c.fullName || l.crewId,
+            sub: (l.typeName || l.type || 'Nghỉ') + ' · ' + fmtDate(l.from) + (l.to && l.to !== l.from ? ' – ' + fmtDate(l.to) : '') + (c.shipCode ? ' · Tàu ' + c.shipCode : ''),
+            href: '#/thuyen-vien/' + encodeURIComponent(l.crewId), badge: l.status === 'approved' ? '<span class="badge warn">Dự kiến</span>' : '<span class="badge muted">Chờ duyệt</span>' });
+        }
+      });
+      if (prefs.cal.actual) state.attendance.forEach(function (a) {
+        var c = state.crewMap[a.crewId] || {}; if (!shipOk(c.shipCode)) return;
+        add(isoFromAny(a.date), { k: 'actual', label: (c.fullName || a.crewId) + ' · ' + a.code, title: c.fullName || a.crewId, sub: (a.codeName || a.code) + (c.shipCode ? ' · Tàu ' + c.shipCode : ''),
+          href: '#/thuyen-vien/' + encodeURIComponent(a.crewId), badge: '<span class="badge teal">Thực tế</span>' });
+      });
+    }
+    var order = { doc: 0, actual: 1, plan: 2 };
+    Object.keys(ev).forEach(function (k) { ev[k].sort(function (x, y) { return order[x.k] - order[y.k]; }); });
+    return ev;
+  }
+
+  function calendarHtml(compact) {
+    var y = state.cal.y, m = state.cal.m;
+    var first = new Date(y, m, 1), start = new Date(y, m, 1 - ((first.getDay() + 6) % 7));
+    var days = [];
+    for (var i = 0; i < 42; i++) { var d = new Date(start); d.setDate(start.getDate() + i); days.push(d); }
+    if (days[35].getMonth() !== m) days = days.slice(0, 35);
+    var ev = calendarEvents(isoOf(days[0]), isoOf(days[days.length - 1]));
+    var todayIso = isoOf(new Date());
+    var sel = state.cal.sel && state.cal.sel.slice(0, 7) === isoOf(first).slice(0, 7) ? state.cal.sel : (todayIso.slice(0, 7) === isoOf(first).slice(0, 7) ? todayIso : isoOf(first));
+    state.cal.sel = sel;
+
+    var toggles = [];
+    if (can('docs') || can('crew')) toggles.push(['doc', 'Giấy tờ hết hạn', 'var(--brand)']);
+    if (can('leave')) { toggles.push(['plan', 'Nghỉ dự kiến', '#e3a23b']); toggles.push(['actual', 'Nghỉ thực tế', 'var(--teal)']); }
+    var bar = '<div class="cal-bar"><div class="seg"><button type="button" data-cal="prev" aria-label="Tháng trước">' + icon('left') + '</button><button type="button" data-cal="today">Hôm nay</button><button type="button" data-cal="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
+      '<div class="cal-month">Tháng ' + (m + 1) + ', ' + y + '</div>' +
+      '<select data-calship>' + shipOptions().map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === prefs.calShip ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' +
+      '<div class="cal-toggles">' + toggles.map(function (t) {
+        return '<button type="button" class="chip-toggle' + (prefs.cal[t[0]] ? ' on' : '') + '" data-caltoggle="' + t[0] + '" aria-pressed="' + !!prefs.cal[t[0]] + '"><i style="background:' + t[2] + '"></i>' + t[1] + '</button>';
+      }).join('') + '</div></div>';
+
+    var grid = '<div class="cal-grid">' + DOW.map(function (d) { return '<div class="cal-dow">' + d + '</div>'; }).join('') + days.map(function (d) {
+      var iso = isoOf(d), list = ev[iso] || [], wd = d.getDay();
+      var cls = 'cal-day' + (d.getMonth() !== m ? ' out' : '') + (wd === 0 || wd === 6 ? ' weekend' : '') + (iso === todayIso ? ' today' : '') + (iso === sel ? ' sel' : '');
+      var shown = list.slice(0, 3).map(function (e) { return '<span class="ev ' + e.k + (e.over ? ' overdue' : '') + (e.pending ? ' pending' : '') + '" title="' + esc(e.label) + '">' + esc(e.label) + '</span>'; }).join('');
+      var kinds = {}; list.forEach(function (e) { kinds[e.k] = 1; });
+      return '<button type="button" class="' + cls + '" data-day="' + iso + '"><span class="num">' + d.getDate() + '</span>' + shown +
+        (list.length > 3 ? '<span class="ev-more">+' + (list.length - 3) + ' mục</span>' : '') +
+        '<span class="dots">' + Object.keys(kinds).map(function (k) { return '<i class="dot-' + k + '"></i>'; }).join('') + '</span></button>';
+    }).join('') + '</div>';
+    var legend = '<div class="cal-legend">' + toggles.map(function (t) { return '<span><i style="background:' + t[2] + '"></i>' + t[1] + '</span>'; }).join('') +
+      (can('leave') ? '<span><i style="box-shadow:inset 0 0 0 1px #e3a23b"></i>Đơn chờ duyệt</span>' : '') + '</div>';
+
+    var items = ev[sel] || [];
+    var sd = parseDate(sel), wdName = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'][sd.getDay()];
+    var colors = { doc: 'var(--brand)', plan: '#e3a23b', actual: 'var(--teal)' };
+    var side = '<div class="day-head">' + wdName + ', ' + fmtDate(sel) + '</div><div class="sub">' + (items.length ? items.length + ' mục' : 'Không có mục nào') + '</div>' +
+      (items.length ? '<ul class="day-list">' + items.map(function (e) {
+        return '<li><span class="bar" style="background:' + colors[e.k] + '"></span><div style="flex:1;min-width:0"><a class="t" href="' + e.href + '">' + esc(e.title) + '</a><div class="sub">' + esc(e.sub) + '</div></div>' + e.badge + '</li>';
+      }).join('') + '</ul>' : '');
+
+    return '<div class="panel-head"><div class="panel-title">' + icon('calendar') + ' Lịch tháng</div>' + (compact ? '<a class="link" href="#/lich">Mở lịch lớn →</a>' : '') + '</div>' +
+      '<div class="cal-wrap"><div class="cal-main">' + bar + grid + legend + '</div><aside class="cal-side">' + side + '</aside></div>';
+  }
+  function rerenderCalendar() {
+    var el = document.getElementById('cal-panel');
+    if (el) { el.innerHTML = calendarHtml(route().page === 'dashboard'); } else render();
+  }
+  pages.calendar = function () {
+    return pageHead('Lịch tháng', 'Giấy tờ hết hạn và lịch nghỉ của thuyền viên. Bật/tắt từng loại bằng các nút màu.') + '<section class="panel" id="cal-panel">' + calendarHtml(false) + '</section>';
+  };
+
+  // ---------- Quản trị tài khoản ----------
+  var ROLE_INFO = {
+    admin: ['Toàn bộ dữ liệu', 'Thông tin cá nhân đầy đủ', 'Quản trị tài khoản'],
+    quanly: ['Toàn bộ dữ liệu', 'Thông tin cá nhân đầy đủ'],
+    giayto: ['Đội tàu và hồ sơ giấy tờ', 'Không xem thuyền viên'],
+    nhansu: ['Thuyền viên, chuyến, lịch nghỉ', 'Thông tin cá nhân đầy đủ', 'Không xem giấy tờ tàu'],
+    tau: ['Chỉ các tàu được gán', 'Giấy tờ, thuyền viên, chuyến, lịch nghỉ', 'Chỉ thấy số điện thoại, không thấy CCCD/hợp đồng']
+  };
+  function roleLabel(k) { var r = state.roles.filter(function (x) { return x.key === k; })[0]; return r ? r.label : k; }
+  function loadUsers() {
+    var p = session.demo ? Promise.resolve(JSON.parse(JSON.stringify(window.DEMO_USERS))) : api('users.list');
+    return p.then(function (r) { state.users = r.users; state.roles = r.roles; render(); }).catch(function (e) { state.users = []; state.errors = [e.message]; render(); });
+  }
+  pages.users = function () {
+    if (!can('users')) return pageHead('Không có quyền') + '<div class="panel"><div class="empty">Trang này chỉ dành cho quản trị viên.</div></div>';
+    if (!state.users) { loadUsers(); return pageHead('Tài khoản & phân quyền') + '<div class="panel"><div class="empty">Đang tải danh sách tài khoản…</div></div>'; }
+    var rows = state.users.map(function (u) {
+      return { cells: [
+        { html: '<div class="person"><span class="avatar">' + initials(u.name || u.username) + '</span><div><b>' + esc(u.name) + '</b><div class="sub">' + esc(u.username) + '</div></div></div>', v: u.name },
+        '<span class="badge brand plain">' + esc(roleLabel(u.role)) + '</span>',
+        u.ships && u.ships.length ? esc(u.ships.join(', ')) : '<span class="muted">Tất cả tàu</span>',
+        u.active ? (u.mustChange ? '<span class="badge warn">Chờ đổi mật khẩu</span>' : '<span class="badge ok">Hoạt động</span>') : '<span class="badge muted">Đã khóa</span>',
+        { html: esc(u.lastLogin || '—'), cls: 'nowrap' },
+        { html: '<div style="display:flex;gap:6px;justify-content:flex-end"><button type="button" class="icon-btn sm" title="Sửa" data-user-edit="' + esc(u.username) + '">' + icon('edit') + '</button>' +
+          '<button type="button" class="icon-btn sm" title="Đặt lại mật khẩu" data-user-reset="' + esc(u.username) + '">' + icon('key') + '</button>' +
+          (u.username !== session.user.username ? '<button type="button" class="icon-btn sm danger-text" title="Xóa" data-user-del="' + esc(u.username) + '">' + icon('trash') + '</button>' : '') + '</div>', cls: 'num' }
+      ] };
+    });
+    var roles = '<div class="role-cards">' + state.roles.map(function (r) {
+      return '<div class="role-card"><b>' + esc(r.label) + '</b><ul>' + (ROLE_INFO[r.key] || []).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></div>';
+    }).join('') + '</div>';
+    return pageHead('Tài khoản & phân quyền', state.users.length + ' tài khoản' + (session.demo ? ' · chế độ xem thử, thay đổi không được lưu' : ''), null,
+      '<button type="button" class="btn primary" data-user-new>' + icon('plus') + 'Thêm tài khoản</button>') +
+      panel('', table(['Người dùng', 'Vai trò', 'Phạm vi tàu', 'Trạng thái', 'Đăng nhập gần nhất', ''], rows), { flush: true, cls: 'mb' }) +
+      panel('Quyền của từng vai trò', roles + '<p class="hint" style="margin-top:12px">Quyền được kiểm tra ở máy chủ: dữ liệu ngoài quyền sẽ không được gửi về trình duyệt.</p>');
+  };
+
+  // =====================================================================
+  //  HỘP THOẠI
+  // =====================================================================
+  var dlg = document.getElementById('dlg');
+  function openDialog(html, onSubmit) {
+    dlg.innerHTML = '<form class="dlg" method="dialog" novalidate>' + html + '</form>';
+    var form = dlg.querySelector('form');
+    form.addEventListener('submit', function (e) {
+      var btn = e.submitter;
+      if (!btn || btn.value === 'cancel') return;
+      e.preventDefault();
+      var errEl = form.querySelector('.form-error');
+      if (errEl) errEl.textContent = '';
+      btn.disabled = true;
+      Promise.resolve(onSubmit(form)).then(function (keep) { if (!keep) dlg.close(); })
+        .catch(function (err) { if (errEl) errEl.textContent = err.message; })
+        .then(function () { btn.disabled = false; });
+    });
+    if (!dlg.open) dlg.showModal();
+    var first = form.querySelector('input:not([type=checkbox]),select'); if (first) first.focus();
+  }
+  function showSecret(title, username, pw) {
+    openDialog('<h2>' + esc(title) + '</h2><p class="hint">Gửi thông tin này cho người dùng qua kênh riêng. Mật khẩu chỉ hiện một lần; lần đăng nhập đầu họ sẽ phải đổi mật khẩu.</p>' +
+      '<div class="field">Tên đăng nhập<div class="secret">' + esc(username) + '</div></div><div class="field">Mật khẩu tạm<div class="secret">' + esc(pw) + '</div></div>' +
+      '<div class="dialog-actions"><button class="btn primary" value="cancel">Đã ghi lại</button></div>', function () {});
+  }
+  function userForm(u) {
+    var isNew = !u; u = u || { username: '', name: '', role: 'tau', ships: [], active: true };
+    openDialog('<h2>' + (isNew ? 'Thêm tài khoản' : 'Sửa tài khoản') + '</h2>' +
+      '<label class="field">Tên đăng nhập<input class="input" name="username" value="' + esc(u.username) + '"' + (isNew ? '' : ' readonly') + ' placeholder="vd: tau.t18" autocomplete="off"></label>' +
+      '<label class="field">Họ tên / tên hiển thị<input class="input" name="name" value="' + esc(u.name) + '"></label>' +
+      '<label class="field">Vai trò<select name="role">' + state.roles.map(function (r) { return '<option value="' + r.key + '"' + (r.key === u.role ? ' selected' : '') + '>' + esc(r.label) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="field">Phạm vi tàu <span class="hint">Không chọn = tất cả tàu. Vai trò "Thuyền trưởng / Tàu" bắt buộc chọn.</span><div class="ship-picks">' +
+        state.ships.map(function (s) { return '<label><input type="checkbox" name="ships" value="' + esc(s.shipCode) + '"' + (u.ships.indexOf(s.shipCode) >= 0 ? ' checked' : '') + '>' + esc(s.shipCode) + '</label>'; }).join('') + '</div></div>' +
+      '<label class="check-row"><input type="checkbox" name="active"' + (u.active ? ' checked' : '') + '> Cho phép đăng nhập</label>' +
+      '<div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="save">' + (isNew ? 'Tạo tài khoản' : 'Lưu') + '</button></div>',
+      function (form) {
+        var data = { username: form.username.value.trim().toLowerCase(), name: form.name.value.trim(), role: form.role.value,
+          ships: Array.prototype.slice.call(form.querySelectorAll('[name=ships]:checked')).map(function (x) { return x.value; }), active: form.active.checked };
+        if (session.demo) {
+          var ex = state.users.filter(function (x) { return x.username === data.username; })[0];
+          if (ex) Object.assign(ex, data); else state.users.push(Object.assign({ lastLogin: '', mustChange: true }, data));
+          render(); if (isNew) setTimeout(function () { showSecret('Đã tạo tài khoản (xem thử)', data.username, 'VD-MatKhau1'); }, 0);
+          return;
+        }
+        return api('users.save', data).then(function (r) {
+          return loadUsers().then(function () { if (r.tempPassword) setTimeout(function () { showSecret('Đã tạo tài khoản', data.username, r.tempPassword); }, 0); });
+        });
+      });
+  }
+  function showChangePassword(forced) {
+    openDialog('<h2>' + (forced ? 'Đặt mật khẩu mới' : 'Đổi mật khẩu') + '</h2>' + (forced ? '<p class="hint">Đây là lần đăng nhập đầu hoặc mật khẩu vừa được đặt lại. Hãy đặt mật khẩu của riêng bạn (ít nhất 8 ký tự).</p>' : '') +
+      '<label class="field">Mật khẩu hiện tại<input class="input" type="password" name="old" autocomplete="current-password"></label>' +
+      '<label class="field">Mật khẩu mới<input class="input" type="password" name="new1" autocomplete="new-password"></label>' +
+      '<label class="field">Nhập lại mật khẩu mới<input class="input" type="password" name="new2" autocomplete="new-password"></label>' +
+      '<div class="form-error"></div><div class="dialog-actions">' + (forced ? '<button class="btn" value="logout" type="button" data-act="logout">Đăng xuất</button>' : '<button class="btn" value="cancel" formnovalidate>Hủy</button>') +
+      '<button class="btn primary" value="save">Lưu mật khẩu</button></div>',
+      function (form) {
+        if (form.new1.value.length < 8) throw new Error('Mật khẩu mới cần ít nhất 8 ký tự.');
+        if (form.new1.value !== form.new2.value) throw new Error('Hai lần nhập mật khẩu mới không khớp.');
+        if (session.demo) return;
+        return api('changePassword', { oldPassword: form.old.value, newPassword: form.new1.value }).then(function (r) {
+          session.user = r.user; saveSession(session);
+          if (forced) loadAll();
+        });
+      });
+    if (forced) dlg.addEventListener('cancel', function (e) { e.preventDefault(); }, { once: true });
+  }
+  function showServerSettings() {
+    openDialog('<h2>Cài đặt máy chủ</h2><p class="hint">Link Web App của dự án Apps Script "Api_CongChung" (kết thúc bằng /exec). Chỉ lưu trên trình duyệt này.</p>' +
+      '<label class="field">Link máy chủ<input class="input" name="url" type="url" value="' + esc(apiUrl()) + '" placeholder="https://script.google.com/macros/s/.../exec"></label>' +
+      '<label class="field">Cảnh báo trước khi hết hạn (ngày)<input class="input" name="warn" type="number" min="1" max="730" value="' + esc(prefs.warnDays) + '"></label>' +
+      '<div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="save">Lưu</button></div>',
+      function (form) {
+        var url = form.url.value.trim();
+        if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) throw new Error('Link phải là link Web App của Google Apps Script (https://script.google.com/...).');
+        if (url) localStorage.setItem(KEY_SERVER, url); else localStorage.removeItem(KEY_SERVER);
+        prefs.warnDays = Number(form.warn.value) || 60; savePrefs();
+        if (session && !document.getElementById('app').hidden) render(); else showLogin();
+      });
+  }
+
+  // =====================================================================
+  //  ĐĂNG NHẬP
+  // =====================================================================
+  function showLogin(msg) {
+    document.getElementById('app').hidden = true;
+    var el = document.getElementById('auth');
+    el.hidden = false;
+    el.innerHTML = '<div class="auth-art"><img src="assets/logo-white.png" alt="Bien Ngoc Cruises"><div><h1>Cổng dữ liệu đội tàu</h1><p>Giấy tờ tàu, thuyền viên, lịch chạy và lịch nghỉ ở một nơi. Dữ liệu cập nhật trực tiếp từ hệ thống giấy tờ và hệ thống nhân sự.</p></div><p class="sub" style="color:rgba(255,255,255,.7)">© Bien Ngoc Cruises · Hạ Long</p></div>' +
+      '<div class="auth-form"><form class="auth-card" id="login-form" novalidate><img class="auth-mobile-logo" src="assets/logo.png" alt="Bien Ngoc Cruises"><div><h2>Đăng nhập</h2><p class="hint">Dùng tài khoản do quản trị viên cấp.</p></div>' +
+      '<label class="field">Tên đăng nhập<input class="input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>' +
+      '<label class="field">Mật khẩu<input class="input" type="password" name="password" autocomplete="current-password"></label>' +
+      '<div class="form-error">' + esc(msg || '') + '</div>' +
+      '<button class="btn primary block" type="submit">' + icon('lock') + 'Đăng nhập</button>' +
+      '<div class="auth-links"><button type="button" data-act="server">Cài đặt máy chủ' + (apiUrl() ? '' : ' (chưa có)') + '</button><button type="button" data-act="demo">Xem thử với dữ liệu mẫu</button></div></form></div>';
+    var f = document.getElementById('login-form');
+    f.username.focus();
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var btn = f.querySelector('button[type=submit]'), err = f.querySelector('.form-error');
+      err.textContent = ''; btn.disabled = true;
+      api('login', { username: f.username.value.trim(), password: f.password.value }).then(function (r) {
+        saveSession({ token: r.token, user: r.user });
+        startApp();
+      }).catch(function (x) { err.textContent = x.message; btn.disabled = false; });
+    });
+  }
+  function startDemo() {
+    saveSession({ demo: true, token: '', user: { username: 'demo', name: 'Khách xem thử', role: 'admin', roleLabel: 'Quản trị hệ thống (xem thử)', ships: [], perms: { docs: true, crew: true, personal: 'full', trips: true, leave: true, users: true } } });
+    startApp();
+  }
+  function logout(msg) {
+    if (session && session.token && !session.demo) api('logout').catch(function () {});
+    saveSession(null);
+    state.loadedAt = null; state.users = null;
+    if (dlg.open) dlg.close();
+    location.hash = '#/dashboard';
+    showLogin(msg);
+  }
+  function startApp() {
+    document.getElementById('auth').hidden = true;
+    document.getElementById('app').hidden = false;
+    renderUserChip();
+    render();
+    loadAll().then(function () { if (session && session.user && session.user.mustChange) showChangePassword(true); });
+  }
+  function renderUserChip() {
+    var u = session.user || {};
+    document.getElementById('user-chip').innerHTML = '<span class="avatar">' + initials(u.name || u.username) + '</span><span class="who"><b>' + esc(u.name || u.username) + '</b><span>' + esc(u.roleLabel || '') + '</span></span>';
+  }
 
   // =====================================================================
   //  ĐIỀU HƯỚNG & MENU
@@ -674,33 +963,39 @@
   var MENU = [
     { group: 'Tổng quan' },
     { path: 'dashboard', label: 'Bảng điều khiển', ico: 'home' },
+    { path: 'lich', label: 'Lịch tháng', ico: 'calendar', show: function () { return can('docs') || can('leave'); } },
     { group: 'Quản lý' },
     { path: 'tau', label: 'Đội tàu', ico: 'ship' },
-    { path: 'thuyen-vien', label: 'Thuyền viên', ico: 'users' },
-    { path: 'giay-to', label: 'Hồ sơ giấy tờ', ico: 'file' },
-    { path: 'chuyen-hom-nay', label: 'Chuyến hôm nay', ico: 'calendar' },
+    { path: 'thuyen-vien', label: 'Thuyền viên', ico: 'users', show: function () { return can('crew'); } },
+    { path: 'giay-to', label: 'Hồ sơ giấy tờ', ico: 'file', show: function () { return can('docs'); } },
+    { path: 'chuyen-hom-nay', label: 'Chuyến hôm nay', ico: 'anchor', show: function () { return can('trips'); } },
     { group: 'Theo dõi' },
-    { path: 'canh-bao', label: 'Hạn & cảnh báo', ico: 'bell', badge: function () { return allDeadlines().filter(function (x) { return x.state === 'overdue'; }).length; } },
-    { path: 'kiem-tra', label: 'Chất lượng dữ liệu', ico: 'shield' }
+    { path: 'canh-bao', label: 'Hạn & cảnh báo', ico: 'bell', show: function () { return can('docs') || can('crew'); }, badge: function () { return allDeadlines().filter(function (x) { return x.state === 'overdue'; }).length; } },
+    { path: 'kiem-tra', label: 'Chất lượng dữ liệu', ico: 'shield', show: function () { return can('docs') && can('crew') && fullInfo(); } },
+    { group: 'Hệ thống', show: function () { return can('users'); } },
+    { path: 'tai-khoan', label: 'Tài khoản & phân quyền', ico: 'key', show: function () { return can('users'); } }
   ];
+  var ROUTES = { dashboard: 'dashboard', lich: 'calendar', 'giay-to': 'docs', 'canh-bao': 'alerts', 'chuyen-hom-nay': 'today', 'kiem-tra': 'quality', 'tim-kiem': 'search', 'tai-khoan': 'users' };
   function route() {
     var h = (location.hash || '').replace(/^#\/?/, '');
     var parts = h.split('/');
     var p = decodeURIComponent(parts[0] || 'dashboard'), arg = decodeURIComponent(parts.slice(1).join('/'));
-    var map = { dashboard: 'dashboard', tau: arg ? 'ship' : 'ships', 'thuyen-vien': arg ? 'person' : 'crew', 'giay-to': 'docs', 'canh-bao': 'alerts', 'chuyen-hom-nay': 'today', 'kiem-tra': 'quality', 'tim-kiem': 'search' };
-    return { section: map[p] ? p : 'dashboard', page: map[p] || 'dashboard', arg: arg };
+    var page = p === 'tau' ? (arg ? 'ship' : 'ships') : p === 'thuyen-vien' ? (arg ? 'person' : 'crew') : ROUTES[p];
+    var item = MENU.filter(function (m) { return m.path === p; })[0];
+    if (!page || (item && item.show && !item.show())) return { section: 'dashboard', page: 'dashboard', arg: '' };
+    return { section: p, page: page, arg: arg };
   }
   function renderMenu(section) {
-    document.getElementById('menu').innerHTML = MENU.map(function (m) {
+    document.getElementById('menu').innerHTML = MENU.filter(function (m) { return !m.show || m.show(); }).map(function (m) {
       if (m.group) return '<div class="menu-group">' + m.group + '</div>';
       var n = m.badge && state.loadedAt ? m.badge() : 0;
-      return '<a class="menu-item' + (section === m.path ? ' active' : '') + '" href="#/' + m.path + '">' + icon(m.ico) + '<span>' + m.label + '</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</a>';
+      return '<a class="menu-item' + (section === m.path ? ' active' : '') + '" href="#/' + m.path + '" title="' + esc(m.label) + '">' + icon(m.ico) + '<span>' + m.label + '</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</a>';
     }).join('');
-    document.getElementById('sidebar-meta').textContent = settings.demo ? 'Đang xem dữ liệu mẫu' : (state.loadedAt ? 'Cập nhật lúc ' + state.loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '');
+    document.getElementById('sidebar-meta').textContent = session && session.demo ? 'Đang xem dữ liệu mẫu' : (state.loadedAt ? 'Cập nhật lúc ' + state.loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '');
   }
   function showBanner() {
     var b = document.getElementById('banner'), msgs = [];
-    if (settings.demo) msgs.push(settings.useDemo ? 'Đang xem <b>dữ liệu mẫu</b> vì ô "Dùng dữ liệu mẫu" đang được chọn trong <b>Cài đặt kết nối</b>.' : 'Đang xem <b>dữ liệu mẫu</b>. Mở <b>Cài đặt kết nối</b> (cuối menu bên trái) để nhập link và token của API.');
+    if (session && session.demo) msgs.push('Đang xem <b>dữ liệu mẫu</b>. <a href="#" data-act="logout">Đăng nhập</a> để xem dữ liệu thật.');
     state.errors.forEach(function (e) { msgs.push('<span class="err">' + esc(e) + '</span>'); });
     b.innerHTML = msgs.join('<br>');
     b.hidden = !msgs.length;
@@ -709,6 +1004,7 @@
 
   var $view = document.getElementById('view');
   function render(keepFocus) {
+    if (!session || document.getElementById('app').hidden) return;
     deadlinesCache = null;
     var r = route();
     renderMenu(r.section);
@@ -732,7 +1028,8 @@
   });
   $view.addEventListener('change', function (e) {
     var k = e.target.getAttribute('data-f');
-    if (k && e.target.tagName === 'SELECT') { state.f[k] = e.target.value; render(); }
+    if (k && e.target.tagName === 'SELECT') { state.f[k] = e.target.value; render(); return; }
+    if (e.target.hasAttribute('data-calship')) { prefs.calShip = e.target.value; savePrefs(); rerenderCalendar(); }
   });
   var timer;
   $view.addEventListener('input', function (e) {
@@ -742,6 +1039,44 @@
     clearTimeout(timer); timer = setTimeout(function () { render(true); }, 200);
   });
   $view.addEventListener('click', function (e) {
+    var c = e.target.closest('[data-cal]');
+    if (c) {
+      var a = c.getAttribute('data-cal'), d = new Date(state.cal.y, state.cal.m + (a === 'prev' ? -1 : a === 'next' ? 1 : 0), 1);
+      if (a === 'today') { d = new Date(); state.cal.sel = isoOf(d); } else state.cal.sel = '';
+      state.cal.y = d.getFullYear(); state.cal.m = d.getMonth(); rerenderCalendar(); return;
+    }
+    var tg = e.target.closest('[data-caltoggle]');
+    if (tg) { var k = tg.getAttribute('data-caltoggle'); prefs.cal[k] = !prefs.cal[k]; savePrefs(); rerenderCalendar(); return; }
+    var day = e.target.closest('[data-day]');
+    if (day) {
+      var iso = day.getAttribute('data-day'), pd = parseDate(iso);
+      state.cal.sel = iso;
+      if (pd.getMonth() !== state.cal.m) { state.cal.y = pd.getFullYear(); state.cal.m = pd.getMonth(); }
+      rerenderCalendar(); return;
+    }
+    if (e.target.closest('[data-user-new]')) { userForm(null); return; }
+    var ue = e.target.closest('[data-user-edit]');
+    if (ue) { userForm(JSON.parse(JSON.stringify(state.users.filter(function (u) { return u.username === ue.getAttribute('data-user-edit'); })[0]))); return; }
+    var ur = e.target.closest('[data-user-reset]');
+    if (ur) {
+      var un = ur.getAttribute('data-user-reset');
+      openDialog('<h2>Đặt lại mật khẩu?</h2><p class="hint">Tài khoản <b>' + esc(un) + '</b> sẽ nhận mật khẩu tạm mới và phải đổi khi đăng nhập. Mật khẩu cũ hết hiệu lực ngay.</p><div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="ok">Đặt lại</button></div>',
+        function () {
+          if (session.demo) { setTimeout(function () { showSecret('Mật khẩu tạm mới (xem thử)', un, 'VD-MatKhau2'); }, 0); return; }
+          return api('users.resetPassword', { username: un }).then(function (r) { loadUsers(); setTimeout(function () { showSecret('Mật khẩu tạm mới', un, r.tempPassword); }, 0); });
+        });
+      return;
+    }
+    var ud = e.target.closest('[data-user-del]');
+    if (ud) {
+      var dn = ud.getAttribute('data-user-del');
+      openDialog('<h2>Xóa tài khoản?</h2><p class="hint">Tài khoản <b>' + esc(dn) + '</b> sẽ bị xóa vĩnh viễn và không đăng nhập được nữa. Muốn tạm dừng thì dùng "Sửa" → bỏ "Cho phép đăng nhập".</p><div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="ok">Xóa tài khoản</button></div>',
+        function () {
+          if (session.demo) { state.users = state.users.filter(function (u) { return u.username !== dn; }); render(); return; }
+          return api('users.delete', { username: dn }).then(loadUsers);
+        });
+      return;
+    }
     var b = e.target.closest('[data-set]');
     if (b) { state.f[b.getAttribute('data-set')] = b.getAttribute('data-val'); render(); return; }
     var t = e.target.closest('[data-tab]');
@@ -749,7 +1084,7 @@
     var th = e.target.closest('th');
     if (th) { sortTable(th); return; }
     var tr = e.target.closest('tr[data-href]');
-    if (tr && !e.target.closest('a')) location.hash = tr.getAttribute('data-href');
+    if (tr && !e.target.closest('a,button')) location.hash = tr.getAttribute('data-href');
   });
   function sortTable(th) {
     var tableEl = th.closest('table'), idx = Array.prototype.indexOf.call(th.parentNode.children, th);
@@ -779,33 +1114,24 @@
     if (route().page !== 'search') location.hash = '#/tim-kiem'; else render();
   }
 
-  document.getElementById('btn-reload').addEventListener('click', loadAll);
+  document.getElementById('btn-reload').addEventListener('click', function () { loadAll(true); if (route().page === 'users') loadUsers(); });
   document.getElementById('btn-menu').addEventListener('click', function () { document.body.classList.toggle('menu-open'); });
   document.getElementById('backdrop').addEventListener('click', function () { document.body.classList.remove('menu-open'); });
-
-  var dlg = document.getElementById('settings'), form = document.getElementById('settings-form');
-  document.getElementById('btn-settings').addEventListener('click', function () {
-    ['apiUrl', 'apiToken', 'expiryWarningDays'].forEach(function (k) { form.elements[k].value = settings[k]; });
-    form.elements.demo.checked = settings.useDemo;
-    dlg.showModal();
-  });
-  form.elements.apiUrl.addEventListener('input', function () { if (form.elements.apiUrl.value.trim()) form.elements.demo.checked = false; });
-  dlg.addEventListener('close', function () {
-    if (dlg.returnValue !== 'save') return;
-    saveSettings({
-      apiUrl: form.elements.apiUrl.value.trim(),
-      apiToken: form.elements.apiToken.value.trim(),
-      expiryWarningDays: Number(form.elements.expiryWarningDays.value) || 60,
-      useDemo: form.elements.demo.checked
-    });
-    loadAll();
-  });
-  document.getElementById('btn-clear').addEventListener('click', function () {
-    localStorage.removeItem(STORAGE_KEY); settings = loadSettings(); dlg.close('cleared'); loadAll();
+  document.getElementById('btn-server').addEventListener('click', showServerSettings);
+  var dd = document.getElementById('user-dropdown');
+  document.getElementById('user-chip').addEventListener('click', function (e) { e.stopPropagation(); dd.hidden = !dd.hidden; });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.user-menu')) dd.hidden = true;
+    var act = e.target.closest('[data-act]');
+    if (!act) return;
+    var a = act.getAttribute('data-act');
+    if (a === 'logout') { e.preventDefault(); dd.hidden = true; logout(); }
+    else if (a === 'change-password') { dd.hidden = true; showChangePassword(false); }
+    else if (a === 'server') showServerSettings();
+    else if (a === 'demo') startDemo();
   });
 
   hydrateIcons(document);
   if (cfg.title) document.title = cfg.title;
-  render();
-  loadAll();
+  if (session && (session.token || session.demo)) startApp(); else showLogin();
 })();

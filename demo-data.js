@@ -49,7 +49,32 @@
           TB: { route: 'Tuyến mẫu 2', guests: 12, crew: [{ crewId: 'TB_1', role: 'Thuyền trưởng' }] }
         }
       },
-      onLeave: [{ crewId: 'TA_2', from: d(-1), to: d(2), type: 'P' }]
+      onLeave: [{ crewId: 'TA_2', from: d(-1), to: d(2), type: 'P' }],
+      leaves: [
+        { id: 'L1', crewId: 'TA_2', from: d(-1), to: d(2), type: 'P', typeName: 'Nghỉ phép', status: 'approved' },
+        { id: 'L2', crewId: 'TB_2', from: d(6), to: d(8), type: 'PN', typeName: 'Nghỉ phép năm', status: 'approved' },
+        { id: 'L3', crewId: 'TD_1', from: d(10), to: d(10), type: 'P', typeName: 'Nghỉ phép', status: 'pending' },
+        { id: 'L4', crewId: 'TB_1', from: d(-9), to: d(-7), type: 'P', typeName: 'Nghỉ phép', status: 'approved' }
+      ],
+      attendance: [
+        { date: d(-8), crewId: 'TB_1', code: 'RO', codeName: 'Nghỉ (RO)' },
+        { date: d(-1), crewId: 'TA_2', code: 'RO', codeName: 'Nghỉ (RO)' },
+        { date: d(-4), crewId: 'TB_2', code: 'X', codeName: 'Nghỉ việc riêng' }
+      ]
     }
+  };
+
+  // Tài khoản mẫu cho trang quản trị (chỉ ở chế độ xem thử, không lưu đi đâu).
+  window.DEMO_USERS = {
+    roles: [
+      { key: 'admin', label: 'Quản trị hệ thống' }, { key: 'quanly', label: 'Ban quản lý' },
+      { key: 'giayto', label: 'Phụ trách giấy tờ' }, { key: 'nhansu', label: 'Phụ trách nhân sự' },
+      { key: 'tau', label: 'Thuyền trưởng / Tàu', needShips: true }
+    ],
+    users: [
+      { username: 'admin', name: 'Quản trị viên', role: 'admin', ships: [], active: true, lastLogin: today + ' 08:15' },
+      { username: 'quanly', name: 'Ban giám đốc', role: 'quanly', ships: [], active: true, lastLogin: '' },
+      { username: 'tau.ta', name: 'Thuyền trưởng tàu A', role: 'tau', ships: ['TA'], active: true, lastLogin: '' }
+    ]
   };
 })();
