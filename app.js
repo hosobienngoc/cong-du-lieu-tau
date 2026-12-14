@@ -102,6 +102,12 @@
     state.crewMap = {};
     state.crew.forEach(function (c) { state.crewMap[c.crewId] = c; });
     state.todayTrip = ns.todayTrip || null;
+    if (state.todayTrip && Array.isArray(state.todayTrip.selected)) {
+      // Chỉ giữ các tàu thực sự chạy hôm nay (selected).
+      var tb = {}, selc = state.todayTrip.selected.map(normCode);
+      Object.keys(state.todayTrip.boats || {}).forEach(function (k) { if (selc.indexOf(normCode(k)) >= 0) tb[k] = state.todayTrip.boats[k]; });
+      state.todayTrip = Object.assign({}, state.todayTrip, { boats: tb });
+    }
     state.leaveMap = {};
     (ns.onLeave || []).forEach(function (l) { state.leaveMap[l.crewId] = l; });
     state.planned = ns.planned || [];

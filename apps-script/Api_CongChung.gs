@@ -220,7 +220,10 @@ function cong_build_() {
     });
     if (!rows.length) return null;
     var j = rows[rows.length - 1].j, boats = {};
+    // Chỉ các tàu được chọn chạy (selected). "boats" còn giữ danh sách của cả tàu không chạy.
+    var sel = (j.selected || []).map(cong_code_);
     Object.keys(j.boats || {}).forEach(function (code) {
+      if (sel.indexOf(cong_code_(code)) < 0) return;
       var b = j.boats[code] || {};
       boats[cong_code_(code)] = {
         route: b.route, departure: b.departure, arrival: b.arrival, guests: b.guests,
