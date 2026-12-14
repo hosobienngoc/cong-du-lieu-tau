@@ -21,7 +21,10 @@
       apiUrl: saved.apiUrl || cfg.apiUrl || '',
       apiToken: saved.apiToken || '',
       expiryWarningDays: Number(saved.expiryWarningDays || cfg.expiryWarningDays || 60),
-      demo: saved.demo === undefined ? !cfg.apiUrl : !!saved.demo
+      // Chỉ xem dữ liệu mẫu khi chưa có link API, hoặc người dùng chủ động bật.
+      // (Khóa "useDemo" thay cho "demo" cũ: bản trước mặc định bật sẵn nên dễ bị kẹt ở dữ liệu mẫu.)
+      useDemo: !!saved.useDemo,
+      demo: !!saved.useDemo || !(saved.apiUrl || cfg.apiUrl)
     };
   }
   var settings = loadSettings();
@@ -181,7 +184,7 @@
   function setStatus(t) { document.getElementById('status').textContent = t; }
   function showBanner() {
     var b = document.getElementById('banner'), msgs = [];
-    if (settings.demo) msgs.push('Đang xem <b>dữ liệu mẫu</b>. Vào <b>Cài đặt</b> để nhập link và token của API.');
+    if (settings.demo) msgs.push(settings.useDemo ? 'Đang xem <b>dữ liệu mẫu</b> vì ô "Dùng dữ liệu mẫu" đang được chọn trong <b>Cài đặt</b>. Bỏ chọn rồi bấm Lưu để xem dữ liệu thật.' : 'Đang xem <b>dữ liệu mẫu</b>. Vào <b>Cài đặt</b> để nhập link và token của API.');
     state.errors.forEach(function (e) { msgs.push('<span class="err">' + esc(e) + '</span>'); });
     b.innerHTML = msgs.join('<br>');
     b.hidden = !msgs.length;
@@ -402,7 +405,7 @@
   var dlg = document.getElementById('settings'), form = document.getElementById('settings-form');
   document.getElementById('btn-settings').addEventListener('click', function () {
     ['apiUrl', 'apiToken', 'expiryWarningDays'].forEach(function (k) { form.elements[k].value = settings[k]; });
-    form.elements.demo.checked = settings.demo;
+    form.elements.demo.checked = settings.useDemo;
     dlg.showModal();
   });
   dlg.addEventListener('close', function () {
@@ -411,10 +414,12 @@
       apiUrl: form.elements.apiUrl.value.trim(),
       apiToken: form.elements.apiToken.value.trim(),
       expiryWarningDays: Number(form.elements.expiryWarningDays.value) || 60,
-      demo: form.elements.demo.checked
+      useDemo: form.elements.demo.checked
     });
     loadAll();
   });
+  // Nhập link API thì tự bỏ chọn "Dùng dữ liệu mẫu".
+  form.elements.apiUrl.addEventListener('input', function () { if (form.elements.apiUrl.value.trim()) form.elements.demo.checked = false; });
   document.getElementById('btn-clear').addEventListener('click', function () {
     localStorage.removeItem(STORAGE_KEY); settings = loadSettings(); dlg.close('cleared'); loadAll();
   });
