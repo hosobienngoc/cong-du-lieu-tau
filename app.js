@@ -137,17 +137,18 @@
   }
 
   // ---------- Hạn giấy tờ / chứng chỉ ----------
+  // Gộp chứng chỉ chính (certificate/expiry) với danh sách certificates[], bỏ trùng theo số hiệu + ngày hết hạn.
   function crewCerts(c) {
     var list = [], seen = {};
     function add(name, number, expiry) {
       if (!expiry) return;
-      var k = normText(name) + '|' + expiry;
+      var k = normText(number || name) + '|' + expiry;
       if (seen[k]) return;
       seen[k] = 1;
       list.push({ name: name || 'Chứng chỉ', number: number || '', expiry: expiry });
     }
-    add(c.certificate || 'Chứng chỉ chính', '', c.certExpiry);
     (c.certificates || []).forEach(function (x) { add(x.type, x.number, x.expiry); });
+    add('Chứng chỉ chính', c.certificate, c.certExpiry);
     return list;
   }
 
@@ -278,7 +279,7 @@
         '<select data-filter="crewActive">' + opt('active', 'Đang làm việc', f.crewActive) + opt('all', 'Tất cả (kể cả đã nghỉ)', f.crewActive) + '</select>' +
         '<span class="muted">' + list.length + ' thuyền viên</span></div>';
       var rows = list.map(function (c) {
-        var certs = crewCerts(c).map(function (x) { return esc(x.name) + ': ' + fmtDate(x.expiry) + ' ' + expiryBadge(x.expiry); }).join('<br>');
+        var certs = crewCerts(c).map(function (x) { return esc(x.name) + (x.number ? ' (' + esc(x.number) + ')' : '') + ': ' + fmtDate(x.expiry) + ' ' + expiryBadge(x.expiry); }).join('<br>');
         return '<tr><td>' + esc(c.crewId) + '</td><td><b>' + esc(c.fullName) + '</b>' + leaveBadge(c.crewId) + '</td><td>' + esc(c.position) +
           (c.concurrentRoles && c.concurrentRoles.length ? '<br><span class="muted">Kiêm: ' + esc(c.concurrentRoles.join(', ')) + '</span>' : '') + '</td>' +
           '<td>' + esc(c.department) + '</td><td>' + shipLabel(c.shipCode) + '</td><td>' + esc(statusVi(c.employmentStatus)) + '</td>' +
