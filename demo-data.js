@@ -50,16 +50,18 @@
         }
       },
       onLeave: [{ crewId: 'TA_2', from: d(-1), to: d(2), type: 'P' }],
-      leaves: [
-        { id: 'L1', crewId: 'TA_2', from: d(-1), to: d(2), type: 'P', typeName: 'Nghỉ phép', status: 'approved' },
-        { id: 'L2', crewId: 'TB_2', from: d(6), to: d(8), type: 'PN', typeName: 'Nghỉ phép năm', status: 'approved' },
-        { id: 'L3', crewId: 'TD_1', from: d(10), to: d(10), type: 'P', typeName: 'Nghỉ phép', status: 'pending' },
-        { id: 'L4', crewId: 'TB_1', from: d(-9), to: d(-7), type: 'P', typeName: 'Nghỉ phép', status: 'approved' }
+      planned: [
+        { date: d(5), crewId: 'TB_2', shipCode: 'TB', status: 'approved' },
+        { date: d(6), crewId: 'TB_2', shipCode: 'TB', status: 'approved' },
+        { date: d(9), crewId: 'TA_1', shipCode: 'TA', status: 'pending' },
+        { date: d(10), crewId: 'TD_1', shipCode: 'TD', status: 'pending' }
       ],
       attendance: [
-        { date: d(-8), crewId: 'TB_1', code: 'RO', codeName: 'Nghỉ (RO)' },
-        { date: d(-1), crewId: 'TA_2', code: 'RO', codeName: 'Nghỉ (RO)' },
-        { date: d(-4), crewId: 'TB_2', code: 'X', codeName: 'Nghỉ việc riêng' }
+        { date: d(-9), crewId: 'TB_1', code: 'P', codeName: 'Ngày nghỉ theo quy định', source: 'don' },
+        { date: d(-8), crewId: 'TB_1', code: 'RO', codeName: 'Việc riêng không lương', source: 'sua' },
+        { date: d(-1), crewId: 'TA_2', code: 'P', codeName: 'Ngày nghỉ theo quy định', source: 'don' },
+        { date: d(0), crewId: 'TA_2', code: 'P', codeName: 'Ngày nghỉ theo quy định', source: 'don' },
+        { date: d(-4), crewId: 'TB_2', code: 'PN', codeName: 'Nghỉ phép năm', source: 'chuyen' }
       ]
     }
   };

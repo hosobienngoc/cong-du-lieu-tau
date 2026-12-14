@@ -5,7 +5,7 @@ Trang web **chỉ đọc** gom dữ liệu của 2 hệ thống đang có, **kh�
 | Hệ thống | File Google Sheet | Tab được đọc |
 |---|---|---|
 | Giấy tờ tàu | `HoSoTau_DB` | `Tau`, `LoaiGiayTo`, `HoSo` |
-| Nhân sự tàu | `BienNgoc_DuLieu` | `Tau`, `ThuyenVien`, `ChuyenNgay`, `BaoNghi` |
+| Nhân sự tàu | `BienNgoc_DuLieu` | `Tau`, `ThuyenVien`, `ChuyenNgay`, `BaoNghi`, `SuaCong`, `NghiDuKien` |
 
 Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** được đọc.
 
@@ -29,7 +29,8 @@ Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** 
 - `Tau`: tên tàu, số đăng ký, sức chở, cấp tàu.
 - `ThuyenVien`: họ tên, điện thoại, CCCD, ngày sinh, hợp đồng, tàu (`boatId`), chức danh chính và kiêm nhiệm, bộ phận, tình trạng làm việc, chứng chỉ chính (`certificate`, `expiry`) và danh sách `certificates[]`.
 - `ChuyenNgay`: chỉ lấy phân công **hôm nay** (ai đi tàu nào, tuyến, số khách).
-- `BaoNghi`: chỉ lấy người **đang nghỉ hôm nay** và đã được duyệt. Không gửi lý do nghỉ.
+- `BaoNghi`, `SuaCong`, `ChuyenNgay`: dùng để tính mã công từng ngày giống bảng công. Không gửi lý do nghỉ.
+- `NghiDuKien`: lịch nghỉ dự kiến tàu đăng ký theo tháng.
 
 **Thông tin cá nhân thuyền viên** (số điện thoại, CCCD, ngày sinh, hợp đồng) chỉ gửi cho vai trò được phép, xem mục Vai trò bên dưới.
 
@@ -101,8 +102,8 @@ Bất kỳ vai trò nào cũng có thể giới hạn thêm theo danh sách tàu
 ### Lịch tháng
 
 - **Giấy tờ hết hạn**: giấy tờ tàu, chứng chỉ và hợp đồng thuyền viên theo ngày hết hạn.
-- **Nghỉ dự kiến**: đơn trong tab `BaoNghi` (đã duyệt; đơn chờ duyệt có viền đứt).
-- **Nghỉ thực tế**: ngày công trong tab `SuaCong` có mã `RO` hoặc `X` (sửa `actualLeaveCodes` trong script nếu cần).
+- **Nghỉ dự kiến**: tab `NghiDuKien` (Lịch nghỉ dự kiến theo tháng của từng tàu), chỉ lấy lịch đã gửi (chờ duyệt, viền đứt) hoặc đã duyệt; bản nháp không hiện.
+- **Nghỉ thực tế**: mã công từng ngày, tính đúng như bảng công: `SuaCong` (sửa tay) > `BaoNghi` đã duyệt > chuyến đã chốt trong `ChuyenNgay` (đi tàu = NĐ, tàu không chạy = X, tàu chạy mà không đi = P). Chỉ hiện các mã nghỉ `P, PN, Ô, RO, RC, TS, BU, KP` (sửa `actualLeaveCodes` nếu cần). `X` (tàu đỗ nghỉ không khách) không phải ngày nghỉ của người nên không hiện.
 - Bật/tắt từng loại bằng các nút màu và lọc theo tàu; lựa chọn được nhớ trên trình duyệt.
 
 ## Bước 3. Đưa cổng lên mạng

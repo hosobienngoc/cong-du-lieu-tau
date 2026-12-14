@@ -51,7 +51,7 @@
     ships: [], shipMap: {},
     documents: [], docTypes: [],
     crew: [], crewMap: {},
-    todayTrip: null, leaveMap: {}, leaves: [], attendance: [],
+    todayTrip: null, leaveMap: {}, planned: [], attendance: [],
     errors: [], today: '', loadedAt: null, loading: true,
     f: { shipView: 'cards', crewShip: '', crewStatus: 'active', crewDept: '', crewQ: '', docShip: '', docType: '', docState: '', docQ: '', alertShip: '', alertKind: '', alertRange: 'all', search: '' },
     tab: {},
@@ -104,7 +104,7 @@
     state.todayTrip = ns.todayTrip || null;
     state.leaveMap = {};
     (ns.onLeave || []).forEach(function (l) { state.leaveMap[l.crewId] = l; });
-    state.leaves = ns.leaves || [];
+    state.planned = ns.planned || [];
     state.attendance = ns.attendance || [];
     state.today = data.today || '';
   }
@@ -179,7 +179,7 @@
   function isActive(c) { var s = String(c.employmentStatus || '').toLowerCase(); return !s || s === 'working'; }
   function statusBadge(c) {
     var l = state.leaveMap[c.crewId];
-    if (l) return '<span class="badge warn" title="' + fmtDate(l.from) + ' – ' + fmtDate(l.to) + '">Đang nghỉ phép</span>';
+    if (l) return '<span class="badge warn">Nghỉ hôm nay · ' + esc(l.type) + '</span>';
     if (isActive(c)) return '<span class="badge ok">' + esc(statusVi(c.employmentStatus) || 'Đang làm việc') + '</span>';
     return '<span class="badge muted">' + esc(statusVi(c.employmentStatus)) + '</span>';
   }
@@ -360,7 +360,7 @@
     h += '<div class="kpis">' +
       kpi('Đội tàu', state.ships.length, 'ship', '', can('trips') ? tripShips.length + ' tàu chạy hôm nay' : 'trong phạm vi của bạn', '#/tau') +
       (can('crew') ? kpi('Thuyền viên đang làm', active.length, 'users', '', can('trips') ? onTrip + ' người đi chuyến hôm nay' : '', '#/thuyen-vien') : '') +
-      (can('leave') ? kpi('Nghỉ phép hôm nay', leaveCount, 'leave', leaveCount ? 'warn' : '', 'đơn đã được duyệt', '#/lich') : '') +
+      (can('leave') ? kpi('Nghỉ hôm nay', leaveCount, 'leave', leaveCount ? 'warn' : '', 'theo bảng công (P, PN, RO…)', '#/lich') : '') +
       (can('docs') ? kpi('Hồ sơ tàu hiện hành', state.documents.length, 'file', missingTotal ? 'danger' : '', missingTotal ? missingTotal + ' giấy tờ bắt buộc còn thiếu' : 'đủ giấy tờ bắt buộc', '#/giay-to') : '') +
       ((can('docs') || can('crew')) ? kpi('Sắp hết hạn', soon.length, 'bell', soon.length ? 'warn' : 'ok', 'trong ' + W + ' ngày tới', '#/canh-bao') +
         kpi('Đã quá hạn', overdue.length, 'alert', overdue.length ? 'danger' : 'ok', 'giấy tờ, chứng chỉ, hợp đồng', '#/canh-bao') : '') +
@@ -526,7 +526,7 @@
     });
     var toolbar = textFilter('crewQ', 'Lọc theo tên, CCCD, điện thoại…') + select('crewShip', shipOptions('Tất cả tàu', true), f.crewShip) +
       select('crewDept', [['', 'Tất cả bộ phận']].concat(Object.keys(depts).sort().map(function (d) { return [d, d]; })), f.crewDept) +
-      select('crewStatus', [['active', 'Đang làm việc'], ['leave', 'Đang nghỉ phép'], ['inactive', 'Đã nghỉ việc'], ['all', 'Tất cả']], f.crewStatus) +
+      select('crewStatus', [['active', 'Đang làm việc'], ['leave', 'Nghỉ hôm nay'], ['inactive', 'Đã nghỉ việc'], ['all', 'Tất cả']], f.crewStatus) +
       '<span class="count-label">' + list.length + ' người</span>';
     var rows = list.map(function (c) {
       var nc = nearestCert(c);
@@ -536,7 +536,7 @@
         shipLink(c.shipCode), { html: esc(c.phone), cls: 'nowrap' }].concat(fullInfo() ? [{ html: esc(c.doc), cls: 'nowrap' }, { html: fmtDate(c.dob), v: sortKeyDate(c.dob), cls: 'nowrap' }] : []).concat([
         statusBadge(c), { html: nc ? '<div>' + esc(nc.name) + '</div>' + expiryBadge(nc.expiry) : '<span class="muted">—</span>', v: nc ? daysLeft(nc.expiry) : 1e9 }]) };
     });
-    return pageHead('Thuyền viên', state.crew.filter(isActive).length + ' người đang làm việc · ' + Object.keys(state.leaveMap).length + ' người nghỉ phép hôm nay') +
+    return pageHead('Thuyền viên', state.crew.filter(isActive).length + ' người đang làm việc · ' + Object.keys(state.leaveMap).length + ' người nghỉ hôm nay') +
       panel('', table(['Họ tên', 'Chức danh', 'Tàu', 'Điện thoại'].concat(fullInfo() ? ['CCCD', 'Ngày sinh'] : []).concat(['Tình trạng', 'Chứng chỉ gần hết hạn']), rows, 'Không có thuyền viên phù hợp.'), { flush: true, toolbar: toolbar });
   };
 
@@ -549,7 +549,7 @@
     h += '<section class="panel mb"><div class="profile-head"><span class="avatar lg">' + initials(c.fullName) + '</span><div style="flex:1;min-width:200px"><h1 class="page-title">' + esc(c.fullName) + '</h1><div class="page-sub">' +
       esc([c.position, c.department].filter(Boolean).join(' · ')) + ' · ' + shipLink(c.shipCode) + '</div><div class="ship-flags" style="margin-top:8px">' + statusBadge(c) +
       (trip ? ' <span class="badge info">Hôm nay đi tàu ' + esc(trip.shipCode) + (trip.role ? ' · ' + esc(trip.role) : '') + '</span>' : '') +
-      (leave ? ' <span class="badge warn">Nghỉ ' + fmtDate(leave.from) + ' – ' + fmtDate(leave.to) + '</span>' : '') + '</div></div></div></section>';
+ + '</div></div></div></section>';
 
     var personal = dl([['Mã thuyền viên', esc(c.crewId)], ['Họ tên', esc(c.fullName)], ['Giới tính', esc(c.gender)]].concat(fullInfo() ? [['Ngày sinh', fmtDate(c.dob)], ['Số CCCD', esc(c.doc)]] : []).concat([
       ['Quốc tịch', esc(c.nationality)], ['Điện thoại', c.phone ? '<a href="tel:' + esc(String(c.phone).replace(/\s/g, '')) + '">' + esc(c.phone) + '</a>' : '']]));
@@ -646,7 +646,7 @@
         var c = state.crewMap[x.crewId];
         var cell = personCell(c, x.crewId);
         if (c && c.shipCode && c.shipCode !== code) cell.html = cell.html.replace('</div></div></div>', ' · tàu gốc ' + esc(c.shipCode) + '</div></div></div>');
-        return { href: '#/thuyen-vien/' + encodeURIComponent(x.crewId), cells: [cell, esc(x.role || (c && c.position)), state.leaveMap[x.crewId] ? '<span class="badge warn">Đang nghỉ phép</span>' : ''] };
+        return { href: '#/thuyen-vien/' + encodeURIComponent(x.crewId), cells: [cell, esc(x.role || (c && c.position)), state.leaveMap[x.crewId] ? '<span class="badge warn">Nghỉ hôm nay · ' + esc(state.leaveMap[x.crewId].type) + '</span>' : ''] };
       });
       var meta = [b.route, b.departure ? 'Khởi hành ' + b.departure : '', b.arrival ? 'Về ' + b.arrival : '', b.guests ? b.guests + ' khách' : ''].filter(Boolean).map(esc).join(' · ');
       return panel('<a href="#/tau/' + encodeURIComponent(code) + '">' + esc(code) + (shipName(code) && shipName(code) !== code ? ' · ' + esc(shipName(code)) : '') + '</a><div class="sub" style="font-weight:400">' + meta + '</div>',
@@ -725,18 +725,18 @@
       });
     }
     if (can('leave')) {
-      if (prefs.cal.plan) state.leaves.forEach(function (l) {
-        var c = state.crewMap[l.crewId] || {}; if (!shipOk(c.shipCode)) return;
-        var a = parseDate(l.from), b = parseDate(l.to) || a; if (!a) return;
-        for (var d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) {
-          add(isoOf(d), { k: 'plan', pending: l.status !== 'approved', label: (c.fullName || l.crewId) + ' · ' + (l.type || 'Nghỉ'), title: c.fullName || l.crewId,
-            sub: (l.typeName || l.type || 'Nghỉ') + ' · ' + fmtDate(l.from) + (l.to && l.to !== l.from ? ' – ' + fmtDate(l.to) : '') + (c.shipCode ? ' · Tàu ' + c.shipCode : ''),
-            href: '#/thuyen-vien/' + encodeURIComponent(l.crewId), badge: l.status === 'approved' ? '<span class="badge warn">Dự kiến</span>' : '<span class="badge muted">Chờ duyệt</span>' });
-        }
+      if (prefs.cal.plan) state.planned.forEach(function (l) {
+        var c = state.crewMap[l.crewId] || {}, sc = c.shipCode || l.shipCode; if (!shipOk(sc)) return;
+        var ok = l.status === 'approved';
+        add(isoFromAny(l.date), { k: 'plan', pending: !ok, label: (c.fullName || l.crewId) + ' · dự kiến', title: c.fullName || l.crewId,
+          sub: 'Lịch nghỉ dự kiến ' + (ok ? '(đã duyệt)' : '(chờ duyệt)') + (sc ? ' · Tàu ' + sc : ''),
+          href: '#/thuyen-vien/' + encodeURIComponent(l.crewId), badge: ok ? '<span class="badge warn">Dự kiến</span>' : '<span class="badge muted">Chờ duyệt</span>' });
       });
+      var SRC = { sua: 'theo Sửa công', don: 'theo Báo nghỉ', chuyen: 'theo chuyến đã chốt' };
       if (prefs.cal.actual) state.attendance.forEach(function (a) {
         var c = state.crewMap[a.crewId] || {}; if (!shipOk(c.shipCode)) return;
-        add(isoFromAny(a.date), { k: 'actual', label: (c.fullName || a.crewId) + ' · ' + a.code, title: c.fullName || a.crewId, sub: (a.codeName || a.code) + (c.shipCode ? ' · Tàu ' + c.shipCode : ''),
+        add(isoFromAny(a.date), { k: 'actual', label: (c.fullName || a.crewId) + ' · ' + a.code, title: c.fullName || a.crewId,
+          sub: a.code + ' – ' + (a.codeName || a.code) + (SRC[a.source] ? ' (' + SRC[a.source] + ')' : '') + (c.shipCode ? ' · Tàu ' + c.shipCode : ''),
           href: '#/thuyen-vien/' + encodeURIComponent(a.crewId), badge: '<span class="badge teal">Thực tế</span>' });
       });
     }
@@ -776,7 +776,7 @@
         '<span class="dots">' + Object.keys(kinds).map(function (k) { return '<i class="dot-' + k + '"></i>'; }).join('') + '</span></button>';
     }).join('') + '</div>';
     var legend = '<div class="cal-legend">' + toggles.map(function (t) { return '<span><i style="background:' + t[2] + '"></i>' + t[1] + '</span>'; }).join('') +
-      (can('leave') ? '<span><i style="box-shadow:inset 0 0 0 1px #e3a23b"></i>Đơn chờ duyệt</span>' : '') + '</div>';
+      (can('leave') ? '<span><i style="box-shadow:inset 0 0 0 1px #e3a23b"></i>Dự kiến chờ duyệt</span>' : '') + '</div>';
 
     var items = ev[sel] || [];
     var sd = parseDate(sel), wdName = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'][sd.getDay()];
