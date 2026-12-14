@@ -11,7 +11,7 @@ Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** 
 
 ```
  HoSoTau_DB ───────┐
-                   ├──► Apps Script độc lập "Api_CongChung" ──(JSON + token)──► Cổng (trang web này)
+                   ├──► Apps Script độc lập "Api_CongChung" ──(JSON, cần đăng nhập)──► Cổng (trang web này)
  BienNgoc_DuLieu ──┘
 ```
 
@@ -31,7 +31,7 @@ Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** 
 - `ChuyenNgay`: chỉ lấy phân công **hôm nay** (ai đi tàu nào, tuyến, số khách).
 - `BaoNghi`: chỉ lấy người **đang nghỉ hôm nay** và đã được duyệt. Không gửi lý do nghỉ.
 
-**Thông tin cá nhân thuyền viên được hiển thị:** số điện thoại, CCCD, ngày sinh, hợp đồng (hợp đồng sắp hết hạn cũng được cảnh báo). Muốn ẩn mục nào thì đổi `true` thành `false` trong `crewSensitive` của `Api_CongChung.gs`. Vì cổng chứa thông tin cá nhân, chỉ đưa token cho người có trách nhiệm.
+**Thông tin cá nhân thuyền viên** (số điện thoại, CCCD, ngày sinh, hợp đồng) chỉ gửi cho vai trò được phép, xem mục Vai trò bên dưới.
 
 **Ngày tháng: chuẩn chung là `dd/mm/yyyy`** cho cả API và giao diện (ví dụ `04/01/2029`). Ngày gốc trong Sheet dù là ô kiểu ngày, `2029-01-04` hay `4/1/2029` đều được đổi về chuẩn này; dạng có dấu `/` luôn hiểu là **ngày/tháng/năm**. Tab *Kiểm tra dữ liệu* liệt kê các ngày không đọc được.
 
@@ -109,7 +109,7 @@ Bất kỳ vai trò nào cũng có thể giới hạn thêm theo danh sách tàu
 
 Repo chỉ gồm file tĩnh, không cần build.
 
-- **GitHub Pages**: Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`. Repo riêng tư cần gói GitHub trả phí mới bật được Pages. Repo không chứa token hay dữ liệu thật nên có thể để public.
+- **GitHub Pages**: Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`. Repo riêng tư cần gói GitHub trả phí mới bật được Pages. Repo không chứa mật khẩu hay dữ liệu thật nên có thể để public.
 - Cách khác: Netlify / Cloudflare Pages (kéo thả thư mục), hoặc mở thẳng `index.html` trên máy.
 
 ## Câu hỏi thường gặp
