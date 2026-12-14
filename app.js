@@ -158,6 +158,8 @@
       if (n !== null && n <= limit) items.push({ kind: 'doc', days: n, shipCode: d.shipCode, name: d.docName, ref: d.docNumber, date: d.expiryDate, files: d.files });
     });
     state.crew.filter(isActive).forEach(function (c) {
+      var nc = daysLeft(c.contractEnd);
+      if (nc !== null && nc <= limit) items.push({ kind: 'crew', days: nc, shipCode: c.shipCode, name: 'Hợp đồng lao động · ' + c.fullName, ref: c.contractNumber || c.crewId, date: c.contractEnd });
       crewCerts(c).forEach(function (x) {
         var n = daysLeft(x.expiry);
         if (n !== null && n <= limit) items.push({ kind: 'crew', days: n, shipCode: c.shipCode, name: x.name + ' · ' + c.fullName, ref: x.number || c.crewId, date: x.expiry });
@@ -204,6 +206,13 @@
     var l = state.leaveMap[id];
     return l ? ' <span class="badge warn" title="' + fmtDate(l.from) + ' – ' + fmtDate(l.to) + '">Đang nghỉ</span>' : '';
   }
+  function contractInfo(c) {
+    var parts = [];
+    if (c.contractNumber || c.contractType) parts.push('<b>' + esc(c.contractNumber || '') + '</b>' + (c.contractType ? ' · ' + esc(c.contractType) : ''));
+    if (c.contractSigned) parts.push('Ký: ' + fmtDate(c.contractSigned));
+    if (c.contractStart || c.contractEnd) parts.push(fmtDate(c.contractStart) + ' – ' + (c.contractEnd ? fmtDate(c.contractEnd) + ' ' + expiryBadge(c.contractEnd) : 'không thời hạn'));
+    return parts.join('<br>');
+  }
   function docRow(d, withShip) {
     return '<tr><td>' + esc(d.docName) + '</td><td>' + esc(d.docNumber) + '</td>' + (withShip ? '<td>' + shipLabel(d.shipCode) + '</td>' : '') +
       '<td>' + esc(d.issuer) + '</td><td>' + fmtDate(d.issueDate) + '</td><td>' + fmtDate(d.expiryDate) + '</td><td>' + expiryBadge(d.expiryDate) + '</td><td>' + fileLinks(d.files) + '</td></tr>';
@@ -249,7 +258,7 @@
         return (!f.expiringShip || x.shipCode === f.expiringShip) && (f.expiringType === 'all' || x.kind === f.expiringType);
       });
       var controls = '<div class="controls"><select data-filter="expiringShip">' + shipOptions(f.expiringShip) + '</select>' +
-        '<select data-filter="expiringType">' + opt('all', 'Tất cả', f.expiringType) + opt('doc', 'Giấy tờ tàu', f.expiringType) + opt('crew', 'Chứng chỉ thuyền viên', f.expiringType) + '</select>' +
+        '<select data-filter="expiringType">' + opt('all', 'Tất cả', f.expiringType) + opt('doc', 'Giấy tờ tàu', f.expiringType) + opt('crew', 'Thuyền viên (chứng chỉ, hợp đồng)', f.expiringType) + '</select>' +
         '<span class="muted">Mục đã quá hạn hoặc còn ≤ ' + settings.expiryWarningDays + ' ngày (chỉ thuyền viên đang làm việc)</span></div>';
       var rows = items.map(function (x) {
         return '<tr><td>' + expiryBadge(x.date) + '</td><td>' + fmtDate(x.date) + '</td><td>' + (x.kind === 'doc' ? 'Giấy tờ tàu' : 'Thuyền viên') + '</td>' +
@@ -272,9 +281,11 @@
         var certs = crewCerts(c).map(function (x) { return esc(x.name) + ': ' + fmtDate(x.expiry) + ' ' + expiryBadge(x.expiry); }).join('<br>');
         return '<tr><td>' + esc(c.crewId) + '</td><td><b>' + esc(c.fullName) + '</b>' + leaveBadge(c.crewId) + '</td><td>' + esc(c.position) +
           (c.concurrentRoles && c.concurrentRoles.length ? '<br><span class="muted">Kiêm: ' + esc(c.concurrentRoles.join(', ')) + '</span>' : '') + '</td>' +
-          '<td>' + esc(c.department) + '</td><td>' + shipLabel(c.shipCode) + '</td><td>' + esc(statusVi(c.employmentStatus)) + '</td><td>' + certs + '</td></tr>';
+          '<td>' + esc(c.department) + '</td><td>' + shipLabel(c.shipCode) + '</td><td>' + esc(statusVi(c.employmentStatus)) + '</td>' +
+          '<td class="nowrap">' + esc(c.phone || '') + '</td><td class="nowrap">' + esc(c.doc || '') + '</td><td class="nowrap">' + fmtDate(c.dob) + '</td>' +
+          '<td>' + contractInfo(c) + '</td><td>' + certs + '</td></tr>';
       });
-      var html = controls + '<h3>Thuyền viên</h3>' + table(['Mã', 'Họ tên', 'Chức danh', 'Bộ phận', 'Tàu', 'Tình trạng', 'Chứng chỉ'], rows);
+      var html = controls + '<h3>Thuyền viên</h3>' + table(['Mã', 'Họ tên', 'Chức danh', 'Bộ phận', 'Tàu', 'Tình trạng', 'Điện thoại', 'CCCD', 'Ngày sinh', 'Hợp đồng', 'Chứng chỉ'], rows);
       if (f.crewShip && f.crewShip !== '__none') {
         var docs = state.documents.filter(function (d) { return d.shipCode === f.crewShip; });
         var miss = missingRequired(f.crewShip);
@@ -321,7 +332,7 @@
           return '<tr><td><a href="#" data-go-crew="' + esc(s.shipCode) + '">' + esc(s.shipCode) + '</a></td><td>' + esc(s.shipName) + '</td><td>' + esc(s.regNo || '') + '</td><td>' + esc(s.status || '') + '</td></tr>';
         }), 'Không thấy tàu nào.') +
         '<h3>Giấy tờ (' + docs.length + ')</h3>' + table(['Tên giấy tờ', 'Số hiệu', 'Tàu', 'Cơ quan cấp', 'Ngày cấp', 'Hết hạn', 'Tình trạng', 'File'], docs.map(function (d) { return docRow(d, true); }), 'Không thấy giấy tờ nào.') +
-        '<h3>Thuyền viên (' + crew.length + ')</h3>' + table(['Mã', 'Họ tên', 'Chức danh', 'Tàu', 'Tình trạng'], crew.map(function (c) {
+        '<h3>Thuyền viên (' + crew.length + ')</h3>' + table(['Mã', 'Họ tên', 'Chức danh', 'Tàu', 'Tình trạng', 'Điện thoại', 'CCCD'], crew.map(function (c) {
           return '<tr><td>' + esc(c.crewId) + '</td><td>' + esc(c.fullName) + leaveBadge(c.crewId) + '</td><td>' + esc(c.position) + '</td><td>' + shipLabel(c.shipCode) + '</td><td>' + esc(statusVi(c.employmentStatus)) + '</td></tr>';
         }), 'Không thấy thuyền viên nào.');
     },

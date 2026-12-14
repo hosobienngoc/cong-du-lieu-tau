@@ -19,13 +19,12 @@ var CONG_CONFIG = {
   // Lưu tạm kết quả (giây) để cổng mở nhanh. 300 = 5 phút.
   cacheSeconds: 300,
 
-  // Thông tin cá nhân nhạy cảm của thuyền viên. Mặc định KHÔNG gửi ra cổng.
-  // Muốn hiện trường nào thì đổi false thành true.
+  // Thông tin cá nhân của thuyền viên gửi ra cổng. Muốn ẩn trường nào thì đổi true thành false.
   crewSensitive: {
-    phone: false,   // số điện thoại
-    doc: false,     // số CCCD
-    dob: false,     // ngày sinh
-    contract: false // thông tin hợp đồng
+    phone: true,   // số điện thoại
+    doc: true,     // số CCCD
+    dob: true,     // ngày sinh
+    contract: true // thông tin hợp đồng
   }
 };
 // ========================== HẾT CẤU HÌNH ==========================
@@ -55,7 +54,8 @@ function doGet(e) {
 /** Gom dữ liệu 2 hệ thống thành một gói. */
 function cong_build_() {
   var tz = Session.getScriptTimeZone();
-  var today = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var todayIso = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var today = cong_date_(todayIso, tz); // dd/MM/yyyy
   var gt = SpreadsheetApp.openById(CONG_CONFIG.giayToSpreadsheetId);
   var ns = SpreadsheetApp.openById(CONG_CONFIG.nhanSuSpreadsheetId);
   var errors = [];
@@ -148,6 +148,7 @@ function cong_build_() {
       if (S.dob) c.dob = cong_date_(j.dob, tz);
       if (S.contract) {
         c.contractType = j.contractType; c.contractNumber = j.contractNumber;
+        c.contractSigned = cong_date_(j.contractSigned, tz);
         c.contractStart = cong_date_(j.contractStart, tz); c.contractEnd = cong_date_(j.contractEnd, tz);
       }
       return c;
@@ -157,7 +158,7 @@ function cong_build_() {
   // Phân công chuyến hôm nay (tab ChuyenNgay, id = yyyy-MM-dd).
   var todayTrip = cong_safe_(errors, 'Nhân sự / ChuyenNgay', function () {
     var rows = cong_readJsonTable_(ns, 'ChuyenNgay').filter(function (r) {
-      return cong_date_(r.id, tz) === today || cong_date_(r.j.date, tz) === today;
+      return cong_iso_(r.id, tz) === todayIso || cong_iso_(r.j.date, tz) === todayIso;
     });
     if (!rows.length) return null;
     var j = rows[rows.length - 1].j, boats = {};
@@ -174,8 +175,8 @@ function cong_build_() {
   // Ai đang nghỉ hôm nay (tab BaoNghi, đã duyệt). Không gửi lý do nghỉ.
   var onLeave = cong_safe_(errors, 'Nhân sự / BaoNghi', function () {
     return cong_readJsonTable_(ns, 'BaoNghi').map(function (r) { return r.j; }).filter(function (j) {
-      var from = cong_date_(j.from, tz), to = cong_date_(j.to, tz) || from;
-      return String(j.status || '').toLowerCase() === 'approved' && from && from <= today && today <= to;
+      var from = cong_iso_(j.from, tz), to = cong_iso_(j.to, tz) || from;
+      return String(j.status || '').toLowerCase() === 'approved' && from && from <= todayIso && todayIso <= to;
     }).map(function (j) {
       return { crewId: j.personId, from: cong_date_(j.from, tz), to: cong_date_(j.to, tz), type: j.type };
     });
@@ -235,16 +236,23 @@ function cong_bool_(v) {
 }
 
 /**
- * Chuẩn hóa ngày về yyyy-MM-dd. Nhận: ô kiểu Date, "2029-03-14", "2029-03-14T...",
- * "14/03/2029", "4/1/2029" (hiểu là ngày/tháng/năm). Không hiểu được thì trả nguyên văn.
+ * Ngày theo chuẩn ISO yyyy-MM-dd (chỉ dùng nội bộ để so sánh). Nhận: ô kiểu Date,
+ * "2029-03-14", "2029-03-14T...", "14/03/2029", "4/1/2029" (luôn hiểu là ngày/tháng/năm).
+ * Không hiểu được thì trả nguyên văn.
  */
-function cong_date_(v, tz) {
+function cong_iso_(v, tz) {
   if (v === '' || v === null || v === undefined) return '';
   if (v instanceof Date) return isNaN(v) ? '' : Utilities.formatDate(v, tz, 'yyyy-MM-dd');
   var s = String(v).trim(), m;
   if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
   if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/))) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
   return s;
+}
+
+/** CHUẨN NGÀY CỦA API: dd/MM/yyyy. Không hiểu được thì trả nguyên văn. */
+function cong_date_(v, tz) {
+  var iso = cong_iso_(v, tz), m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : iso;
 }
 
 function cong_safe_(errors, label, fn, fallback) {

@@ -27,21 +27,21 @@ Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** 
 
 **Hệ thống nhân sự** (mỗi tab có dạng `id | label | json | version | deleted | updatedAt | updatedBy`, dữ liệu thật nằm trong cột `json`; bỏ dòng `deleted = 1`):
 - `Tau`: tên tàu, số đăng ký, sức chở, cấp tàu.
-- `ThuyenVien`: họ tên, tàu (`boatId`), chức danh chính và kiêm nhiệm, bộ phận, tình trạng làm việc, chứng chỉ chính (`certificate`, `expiry`) và danh sách `certificates[]`.
+- `ThuyenVien`: họ tên, điện thoại, CCCD, ngày sinh, hợp đồng, tàu (`boatId`), chức danh chính và kiêm nhiệm, bộ phận, tình trạng làm việc, chứng chỉ chính (`certificate`, `expiry`) và danh sách `certificates[]`.
 - `ChuyenNgay`: chỉ lấy phân công **hôm nay** (ai đi tàu nào, tuyến, số khách).
 - `BaoNghi`: chỉ lấy người **đang nghỉ hôm nay** và đã được duyệt. Không gửi lý do nghỉ.
 
-**Thông tin nhạy cảm mặc định bị ẩn:** số điện thoại, CCCD, ngày sinh, hợp đồng. Muốn hiện thì sửa `crewSensitive` trong `Api_CongChung.gs`.
+**Thông tin cá nhân thuyền viên được hiển thị:** số điện thoại, CCCD, ngày sinh, hợp đồng (hợp đồng sắp hết hạn cũng được cảnh báo). Muốn ẩn mục nào thì đổi `true` thành `false` trong `crewSensitive` của `Api_CongChung.gs`. Vì cổng chứa thông tin cá nhân, chỉ đưa token cho người có trách nhiệm.
 
-**Ngày tháng** được chuẩn hóa về `yyyy-MM-dd`. Ngày dạng chữ như `4/1/2029` được hiểu là **ngày/tháng/năm** (4 tháng 1 năm 2029). Tab *Kiểm tra dữ liệu* liệt kê các ngày không đọc được.
+**Ngày tháng: chuẩn chung là `dd/mm/yyyy`** cho cả API và giao diện (ví dụ `04/01/2029`). Ngày gốc trong Sheet dù là ô kiểu ngày, `2029-01-04` hay `4/1/2029` đều được đổi về chuẩn này; dạng có dấu `/` luôn hiểu là **ngày/tháng/năm**. Tab *Kiểm tra dữ liệu* liệt kê các ngày không đọc được.
 
 ## Các màn hình
 
 | Tab | Nội dung |
 |---|---|
 | Tổng quan tàu | Mỗi tàu: số hồ sơ, số thuyền viên đang làm, số người đi chuyến hôm nay, cảnh báo |
-| Sắp hết hạn | Giấy tờ tàu + chứng chỉ thuyền viên đã/sắp hết hạn, lọc theo tàu |
-| Thuyền viên theo tàu | Thuyền viên, chứng chỉ, ai đang nghỉ; kèm giấy tờ của tàu và giấy tờ bắt buộc còn thiếu |
+| Sắp hết hạn | Giấy tờ tàu, chứng chỉ và hợp đồng thuyền viên đã/sắp hết hạn, lọc theo tàu |
+| Thuyền viên theo tàu | Thuyền viên, điện thoại, CCCD, ngày sinh, hợp đồng, chứng chỉ, ai đang nghỉ; kèm giấy tờ của tàu và giấy tờ bắt buộc còn thiếu |
 | Chuyến hôm nay | Phân công thuyền viên từng tàu hôm nay |
 | Tìm kiếm chung | Tìm một lần trên cả 2 hệ thống (gõ không dấu cũng được) |
 | Kiểm tra dữ liệu | Mã tàu lệch giữa 2 hệ thống, tàu thiếu giấy tờ bắt buộc, thuyền viên chưa gán tàu, ngày sai định dạng |
