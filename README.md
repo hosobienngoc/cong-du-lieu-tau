@@ -37,14 +37,20 @@ Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** 
 
 ## Các màn hình
 
-| Tab | Nội dung |
+Giao diện theo nhận diện Bien Ngoc Cruises (logo trong `assets/`, màu đỏ rượu vang `#8B1E2E`), menu bên trái kiểu CRM, chạy tốt trên điện thoại.
+
+| Menu | Nội dung |
 |---|---|
-| Tổng quan tàu | Mỗi tàu: số hồ sơ, số thuyền viên đang làm, số người đi chuyến hôm nay, cảnh báo |
-| Sắp hết hạn | Giấy tờ tàu, chứng chỉ và hợp đồng thuyền viên đã/sắp hết hạn, lọc theo tàu |
-| Thuyền viên theo tàu | Thuyền viên, điện thoại, CCCD, ngày sinh, hợp đồng, chứng chỉ, ai đang nghỉ; kèm giấy tờ của tàu và giấy tờ bắt buộc còn thiếu |
-| Chuyến hôm nay | Phân công thuyền viên từng tàu hôm nay |
-| Tìm kiếm chung | Tìm một lần trên cả 2 hệ thống (gõ không dấu cũng được) |
-| Kiểm tra dữ liệu | Mã tàu lệch giữa 2 hệ thống, tàu thiếu giấy tờ bắt buộc, thuyền viên chưa gán tàu, ngày sai định dạng |
+| Bảng điều khiển | Thẻ số liệu, danh sách cần xử lý, chuyến hôm nay, tình trạng thời hạn, thuyền viên theo tàu |
+| Đội tàu → chi tiết tàu | Thẻ từng tàu; trang tàu có thông tin, hồ sơ giấy tờ, thuyền viên, chuyến hôm nay |
+| Thuyền viên → hồ sơ thuyền viên | Lọc theo tàu, bộ phận, tình trạng; hồ sơ cá nhân, công việc, hợp đồng, chứng chỉ |
+| Hồ sơ giấy tờ | Bảng phủ loại giấy tờ × tàu (thiếu / quá hạn / sắp hết) và danh sách hồ sơ có lọc |
+| Chuyến hôm nay | Phân công thuyền viên từng tàu |
+| Hạn & cảnh báo | Giấy tờ, chứng chỉ, hợp đồng quá hạn hoặc sắp hết hạn |
+| Chất lượng dữ liệu | Mã tàu lệch giữa 2 hệ thống, thiếu giấy tờ bắt buộc, thiếu CCCD/điện thoại, ngày sai định dạng |
+| Ô tìm kiếm trên cùng | Tìm một lần trên cả 2 hệ thống (gõ không dấu cũng được) |
+
+Bấm tiêu đề cột để sắp xếp bảng. Bấm dòng để mở chi tiết.
 
 Mở `index.html` khi chưa cài đặt sẽ thấy **dữ liệu mẫu** để xem thử.
 

@@ -4,31 +4,43 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Cổng dữ liệu tàu</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <title>Bien Ngoc Cruises · Cổng dữ liệu tàu</title>
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
-  <header class="topbar">
-    <h1 id="app-title">Cổng dữ liệu tàu</h1>
-    <div class="topbar-actions">
-      <span id="status" class="status"></span>
-      <button id="btn-reload" type="button">Tải lại</button>
-      <button id="btn-settings" type="button">Cài đặt</button>
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#/dashboard" aria-label="Trang chủ">
+        <img src="assets/logo-white.png" alt="Bien Ngoc Cruises">
+      </a>
+      <nav class="menu" id="menu"></nav>
+      <div class="sidebar-foot">
+        <button type="button" class="menu-item" id="btn-settings"><span class="ico" data-ico="settings"></span><span>Cài đặt kết nối</span></button>
+        <div class="sidebar-meta" id="sidebar-meta"></div>
+      </div>
+    </aside>
+    <div class="backdrop" id="backdrop"></div>
+
+    <div class="main">
+      <header class="topbar">
+        <button type="button" class="icon-btn only-mobile" id="btn-menu" aria-label="Mở menu"><span class="ico" data-ico="menu"></span></button>
+        <form class="global-search" id="global-search" role="search">
+          <span class="ico" data-ico="search"></span>
+          <input id="global-q" type="search" placeholder="Tìm tàu, thuyền viên, CCCD, số giấy tờ…" autocomplete="off">
+        </form>
+        <div class="topbar-right">
+          <span class="sync" id="status"></span>
+          <button type="button" class="btn" id="btn-reload"><span class="ico" data-ico="refresh"></span><span class="hide-sm">Tải lại</span></button>
+        </div>
+      </header>
+      <div id="banner" class="banner" hidden></div>
+      <main id="view" class="content"></main>
     </div>
-  </header>
-
-  <div id="banner" class="banner" hidden></div>
-
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-view="overview" type="button">Tổng quan tàu</button>
-    <button class="tab" data-view="expiring" type="button">Sắp hết hạn</button>
-    <button class="tab" data-view="crew" type="button">Thuyền viên theo tàu</button>
-    <button class="tab" data-view="today" type="button">Chuyến hôm nay</button>
-    <button class="tab" data-view="search" type="button">Tìm kiếm chung</button>
-    <button class="tab" data-view="check" type="button">Kiểm tra dữ liệu</button>
-  </nav>
-
-  <main id="view"></main>
+  </div>
 
   <dialog id="settings">
     <form method="dialog" id="settings-form">
@@ -39,15 +51,15 @@
       <label>Cảnh báo trước khi hết hạn (ngày)<input name="expiryWarningDays" type="number" min="1" max="730"></label>
       <label class="inline"><input name="demo" type="checkbox"> Dùng dữ liệu mẫu (xem thử)</label>
       <div class="dialog-actions">
-        <button type="button" id="btn-clear">Xóa cài đặt</button>
-        <button value="cancel" type="submit" formnovalidate>Hủy</button>
-        <button value="save" type="submit" class="primary">Lưu</button>
+        <button type="button" class="btn danger-text" id="btn-clear">Xóa cài đặt</button>
+        <button value="cancel" type="submit" class="btn" formnovalidate>Hủy</button>
+        <button value="save" type="submit" class="btn primary">Lưu</button>
       </div>
     </form>
   </dialog>
 
-  <script src="config.js?v=3"></script>
-  <script src="demo-data.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="config.js?v=4"></script>
+  <script src="demo-data.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
