@@ -23,6 +23,7 @@
     <button class="tab active" data-view="overview" type="button">Tổng quan tàu</button>
     <button class="tab" data-view="expiring" type="button">Sắp hết hạn</button>
     <button class="tab" data-view="crew" type="button">Thuyền viên theo tàu</button>
+    <button class="tab" data-view="today" type="button">Chuyến hôm nay</button>
     <button class="tab" data-view="search" type="button">Tìm kiếm chung</button>
     <button class="tab" data-view="check" type="button">Kiểm tra dữ liệu</button>
   </nav>
@@ -33,16 +34,8 @@
     <form method="dialog" id="settings-form">
       <h2>Cài đặt kết nối</h2>
       <p class="hint">Link và token chỉ lưu trên trình duyệt này, không gửi lên GitHub.</p>
-      <fieldset>
-        <legend>Hệ thống giấy tờ tàu</legend>
-        <label>Link Web App (/exec)<input name="giayToApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
-        <label>Token<input name="giayToToken" type="password" autocomplete="off"></label>
-      </fieldset>
-      <fieldset>
-        <legend>Hệ thống nhân sự tàu</legend>
-        <label>Link Web App (/exec)<input name="nhanSuApiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
-        <label>Token<input name="nhanSuToken" type="password" autocomplete="off"></label>
-      </fieldset>
+      <label>Link Web App (/exec)<input name="apiUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+      <label>Token<input name="apiToken" type="password" autocomplete="off"></label>
       <label>Cảnh báo trước khi hết hạn (ngày)<input name="expiryWarningDays" type="number" min="1" max="730"></label>
       <label class="inline"><input name="demo" type="checkbox"> Dùng dữ liệu mẫu (xem thử)</label>
       <div class="dialog-actions">

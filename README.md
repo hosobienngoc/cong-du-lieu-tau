@@ -1,105 +1,93 @@
 # Cổng dữ liệu tàu
 
-Một trang web **chỉ đọc** gom dữ liệu từ 2 hệ thống đang có:
+Trang web **chỉ đọc** gom dữ liệu của 2 hệ thống đang có, **không sửa gì** ở 2 hệ thống đó:
 
-- **Hệ thống quản lý giấy tờ tàu** (Google Sheet + Apps Script)
-- **Hệ thống quản lý nhân sự tàu** (Google Sheet + Apps Script)
+| Hệ thống | File Google Sheet | Tab được đọc |
+|---|---|---|
+| Giấy tờ tàu | `HoSoTau_DB` | `Tau`, `LoaiGiayTo`, `HoSo` |
+| Nhân sự tàu | `BienNgoc_DuLieu` | `Tau`, `ThuyenVien`, `ChuyenNgay`, `BaoNghi` |
 
-Cổng không sửa dữ liệu và không đụng tới cấu trúc Sheet cũ. Mỗi hệ thống chỉ cần thêm 1 file script nhỏ để trả dữ liệu dạng JSON, có khóa bí mật (token) bảo vệ.
+Các tab tài khoản, phiên đăng nhập, nhật ký, cài đặt **không** được đọc.
 
 ```
- Sheet giấy tờ ── Apps Script (Api_GiayTo.gs) ──┐
-                                                 ├──► Cổng (trang web này) ──► người dùng
- Sheet nhân sự ── Apps Script (Api_NhanSu.gs) ──┘
+ HoSoTau_DB ───────┐
+                   ├──► Apps Script độc lập "Api_CongChung" ──(JSON + token)──► Cổng (trang web này)
+ BienNgoc_DuLieu ──┘
 ```
 
-Hai hệ thống được ghép với nhau qua **mã tàu**. Mã tàu phải giống nhau ở cả 2 Sheet (cổng tự bỏ qua khác biệt chữ hoa/thường và khoảng trắng thừa). Tab **Kiểm tra dữ liệu** liệt kê chỗ nào chưa khớp.
+## Chuẩn dữ liệu
+
+**Khóa ghép 2 hệ thống: mã tàu.**
+`HoSoTau_DB › Tau.ma_tau` = `HoSoTau_DB › HoSo.ma_tau` = `BienNgoc_DuLieu › Tau.id` = `ThuyenVien.json.boatId` (ví dụ `T18`, `T20`, `FE`, `SC1`). So khớp không phân biệt hoa thường, bỏ khoảng trắng thừa.
+
+**Hệ thống giấy tờ** (mỗi cột là một trường):
+- `Tau`: lấy `ma_tau, ten_tau, so_dang_ky, loai_tau, trang_thai, nguoi_phu_trach, ghi_chu`. **Không** gửi `public_token`, `folder_id`.
+- `LoaiGiayTo`: tên loại, có thời hạn không, có **bắt buộc** không (để báo tàu thiếu giấy tờ).
+- `HoSo`: chỉ lấy dòng `hieu_luc = "Hiện hành"`. Tên giấy tờ lấy từ `LoaiGiayTo.ten_loai`. Cột `files` (JSON) đổi thành link Google Drive.
+
+**Hệ thống nhân sự** (mỗi tab có dạng `id | label | json | version | deleted | updatedAt | updatedBy`, dữ liệu thật nằm trong cột `json`; bỏ dòng `deleted = 1`):
+- `Tau`: tên tàu, số đăng ký, sức chở, cấp tàu.
+- `ThuyenVien`: họ tên, tàu (`boatId`), chức danh chính và kiêm nhiệm, bộ phận, tình trạng làm việc, chứng chỉ chính (`certificate`, `expiry`) và danh sách `certificates[]`.
+- `ChuyenNgay`: chỉ lấy phân công **hôm nay** (ai đi tàu nào, tuyến, số khách).
+- `BaoNghi`: chỉ lấy người **đang nghỉ hôm nay** và đã được duyệt. Không gửi lý do nghỉ.
+
+**Thông tin nhạy cảm mặc định bị ẩn:** số điện thoại, CCCD, ngày sinh, hợp đồng. Muốn hiện thì sửa `crewSensitive` trong `Api_CongChung.gs`.
+
+**Ngày tháng** được chuẩn hóa về `yyyy-MM-dd`. Ngày dạng chữ như `4/1/2029` được hiểu là **ngày/tháng/năm** (4 tháng 1 năm 2029). Tab *Kiểm tra dữ liệu* liệt kê các ngày không đọc được.
 
 ## Các màn hình
 
 | Tab | Nội dung |
 |---|---|
-| Tổng quan tàu | Số tàu, giấy tờ, thuyền viên; mỗi tàu có bao nhiêu giấy tờ, thuyền viên, cảnh báo |
-| Sắp hết hạn | Giấy tờ tàu và chứng chỉ thuyền viên đã quá hạn hoặc sắp hết hạn, lọc theo tàu |
-| Thuyền viên theo tàu | Danh sách thuyền viên và giấy tờ của từng tàu |
+| Tổng quan tàu | Mỗi tàu: số hồ sơ, số thuyền viên đang làm, số người đi chuyến hôm nay, cảnh báo |
+| Sắp hết hạn | Giấy tờ tàu + chứng chỉ thuyền viên đã/sắp hết hạn, lọc theo tàu |
+| Thuyền viên theo tàu | Thuyền viên, chứng chỉ, ai đang nghỉ; kèm giấy tờ của tàu và giấy tờ bắt buộc còn thiếu |
+| Chuyến hôm nay | Phân công thuyền viên từng tàu hôm nay |
 | Tìm kiếm chung | Tìm một lần trên cả 2 hệ thống (gõ không dấu cũng được) |
-| Kiểm tra dữ liệu | Mã tàu không khớp, thuyền viên chưa gán tàu, mã thuyền viên trùng |
+| Kiểm tra dữ liệu | Mã tàu lệch giữa 2 hệ thống, tàu thiếu giấy tờ bắt buộc, thuyền viên chưa gán tàu, ngày sai định dạng |
 
-Mở `index.html` khi chưa cài đặt gì sẽ thấy **dữ liệu mẫu** để xem thử.
+Mở `index.html` khi chưa cài đặt sẽ thấy **dữ liệu mẫu** để xem thử.
 
 ---
 
-## Bước 1. Thêm API vào hệ thống giấy tờ
+## Bước 1. Tạo API (khoảng 10 phút)
 
-1. Mở file Google Sheet giấy tờ → **Tiện ích mở rộng (Extensions) → Apps Script**.
-   (Nếu script của anh nằm riêng, mở đúng dự án Apps Script đó.)
-2. Bấm **+ → Script**, đặt tên `Api_GiayTo`, dán toàn bộ nội dung file [`apps-script/Api_GiayTo.gs`](apps-script/Api_GiayTo.gs).
-3. Sửa phần **CẤU HÌNH** ở đầu file:
-   - `sheetName`: tên tab trong Sheet (ví dụ `DanhSachTau`, `GiayTo`).
-   - Cột bên phải dấu `:` là **tiêu đề cột đúng như trong Sheet**. Cột nào không có thì cứ để, API sẽ trả rỗng.
-   - Nếu script không gắn với file Sheet, điền `spreadsheetId` (đoạn mã giữa `/d/` và `/edit` trong link Sheet).
-4. Đặt token: **Project Settings (biểu tượng bánh răng) → Script Properties → Add script property**
+Dùng **tài khoản Google có quyền xem cả 2 file Sheet**.
+
+1. Vào <https://script.google.com> → **Dự án mới (New project)**. Đặt tên, ví dụ `Api_CongChung`.
+2. Xóa nội dung mặc định, dán toàn bộ file [`apps-script/Api_CongChung.gs`](apps-script/Api_CongChung.gs). Hai ID file Sheet đã điền sẵn.
+3. **Project Settings (bánh răng) → Script Properties → Add script property**
    - Property: `API_TOKEN`
-   - Value: một chuỗi ngẫu nhiên dài, ví dụ 32 ký tự (có thể tạo bằng trình quản lý mật khẩu).
-5. Chọn hàm `apiGiayTo_test` → **Run** → cấp quyền. Xem **Execution log**: phải thấy `"ok":true` và dữ liệu.
-6. Xem mục "Trường hợp đã có doGet" bên dưới trước khi triển khai.
-7. **Deploy → New deployment → Web app**
+   - Value: một chuỗi ngẫu nhiên dài (ví dụ 32 ký tự). Giữ bí mật.
+4. Quay lại trình soạn thảo, chọn hàm `cong_test` → **Run** → cấp quyền đọc Google Sheets.
+   Xem **Execution log**: phải thấy số tàu, số hồ sơ, số thuyền viên và `Lỗi: []`.
+5. **Deploy → New deployment → loại Web app**
    - Execute as: **Me**
    - Who has access: **Anyone**
    - Bấm Deploy, chép **Web app URL** (kết thúc bằng `/exec`).
 
-> "Anyone" nghĩa là ai có link cũng gọi được, nhưng không có token đúng thì chỉ nhận thông báo "Sai token". Không chia sẻ token.
+> "Anyone" nghĩa là ai có link cũng gọi được, nhưng không có token đúng thì chỉ nhận "Sai token". Dữ liệu chỉ ra ngoài khi có token.
 
-## Bước 2. Thêm API vào hệ thống nhân sự
+Sau này sửa code script thì phải **Deploy → Manage deployments → Edit → Version: New version → Deploy**, link giữ nguyên.
 
-Làm y như Bước 1 với file [`apps-script/Api_NhanSu.gs`](apps-script/Api_NhanSu.gs), hàm kiểm tra là `apiNhanSu_test`.
-
-- Cột **Mã tàu** trong Sheet nhân sự phải dùng **cùng mã** với Sheet giấy tờ.
-- Muốn ẩn thông tin nhạy cảm (ví dụ số điện thoại) khỏi cổng: thêm tên trường vào `hiddenFields`, ví dụ `hiddenFields: ['phone']`.
-- Nên dùng token **khác** với hệ thống giấy tờ.
-
-### Trường hợp đã có doGet
-
-Một dự án Apps Script chỉ có được **một** hàm `doGet`. Nếu hệ thống cũ đã dùng `doGet` để hiện giao diện web:
-
-1. Trong file vừa dán, **xóa** đoạn:
-   ```js
-   function doGet(e) {
-     return apiGiayTo_handle(e);
-   }
-   ```
-2. Trong `doGet` cũ, thêm dòng đầu tiên:
-   ```js
-   function doGet(e) {
-     if (e && e.parameter && e.parameter.api === '1') return apiGiayTo_handle(e); // dòng thêm mới
-     // ... code cũ giữ nguyên ...
-   }
-   ```
-   (Với hệ thống nhân sự thì dùng `apiNhanSu_handle`.)
-3. Link API khi đó là link Web App cũ thêm `?api=1`, ví dụ `https://script.google.com/macros/s/XXXX/exec?api=1`.
-4. Sau khi sửa phải **Deploy → Manage deployments → Edit (bút chì) → Version: New version → Deploy** để bản mới có hiệu lực, link giữ nguyên.
-
-> Lưu ý: nếu Web App cũ đang để quyền truy cập là "Only myself" hoặc "Anyone with Google account", trình duyệt sẽ không gọi được API. Khi đó nên làm theo cách tạo **deployment riêng** cho API hoặc chuyển API sang một dự án Apps Script độc lập (điền `spreadsheetId`).
-
-## Bước 3. Mở cổng và nhập kết nối
+## Bước 2. Mở cổng và nhập kết nối
 
 1. Mở trang cổng → **Cài đặt**.
-2. Dán link `/exec` và token của từng hệ thống, bỏ chọn **Dùng dữ liệu mẫu** → **Lưu**.
-3. Link và token chỉ lưu trên trình duyệt đó (localStorage), **không** nằm trong repo. Mỗi máy/người dùng nhập một lần.
+2. Dán link `/exec` và token, bỏ chọn **Dùng dữ liệu mẫu** → **Lưu**.
+3. Link và token chỉ lưu trên trình duyệt đó, **không** nằm trong repo. Mỗi máy nhập một lần.
 
-Có thể ghi sẵn 2 link (không ghi token) vào `config.js` để người dùng chỉ phải nhập token.
+Có thể ghi sẵn link (không ghi token) vào `config.js` để người dùng chỉ phải nhập token.
 
-## Bước 4. Đưa cổng lên mạng
+## Bước 3. Đưa cổng lên mạng
 
-Repo này chỉ gồm file tĩnh (`index.html`, `app.js`, `style.css`, `config.js`), không cần build.
+Repo chỉ gồm file tĩnh, không cần build.
 
-- **GitHub Pages**: Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`. Repo riêng tư (private) cần gói GitHub trả phí mới bật được Pages. Repo này không chứa token hay dữ liệu thật nên có thể để public nếu anh muốn.
-- Cách khác: Netlify / Cloudflare Pages / Vercel (kéo thả thư mục), hoặc mở trực tiếp file `index.html` trên máy.
+- **GitHub Pages**: Settings → Pages → Source: *Deploy from a branch* → `main` / `(root)`. Repo riêng tư cần gói GitHub trả phí mới bật được Pages. Repo không chứa token hay dữ liệu thật nên có thể để public.
+- Cách khác: Netlify / Cloudflare Pages (kéo thả thư mục), hoặc mở thẳng `index.html` trên máy.
 
 ## Câu hỏi thường gặp
 
-- **Dữ liệu chậm cập nhật?** API lưu tạm 5 phút (`cacheSeconds`). Giảm số này nếu cần mới hơn.
-- **Báo "Không nhận được JSON"?** Thường do Web App chưa để quyền *Anyone*, hoặc chưa tạo New version sau khi sửa code.
-- **Báo "Không tìm thấy sheet"?** Sửa `sheetName` cho đúng tên tab.
-- **Ngày hiển thị sai?** API tự đổi ô kiểu ngày sang `yyyy-MM-dd`. Nếu ô là chữ, cổng hiểu được dạng `dd/MM/yyyy`.
-- **Sheet rất lớn (hàng nghìn dòng)?** Bộ nhớ tạm của Apps Script giới hạn 100KB, khi vượt quá API vẫn chạy nhưng không lưu tạm nên chậm hơn.
+- **Dữ liệu chậm cập nhật?** API lưu tạm 5 phút (`cacheSeconds`). Bấm *Tải lại* sau 5 phút, hoặc giảm số này.
+- **Báo "Không nhận được JSON"?** Web App chưa để quyền *Anyone*, hoặc chưa tạo *New version* sau khi sửa code.
+- **Báo "Không có tab ..."?** Tên tab trong Sheet đã bị đổi; sửa tên tương ứng trong `Api_CongChung.gs`.
+- **Thêm cột mới vào Sheet?** Không ảnh hưởng. API đọc theo tên cột nên đổi thứ tự cột cũng không sao, chỉ đổi **tên** cột mới cần sửa script.

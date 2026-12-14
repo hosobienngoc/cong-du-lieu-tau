@@ -1,40 +1,55 @@
-// Dữ liệu mẫu để xem thử giao diện khi chưa nối API. Không phải dữ liệu thật.
+// Dữ liệu mẫu (cùng cấu trúc với API thật) để xem thử giao diện khi chưa nối API. Không phải dữ liệu thật.
 (function () {
   function d(offsetDays) {
     var t = new Date();
     t.setDate(t.getDate() + offsetDays);
-    return t.toISOString().slice(0, 10);
+    return t.getFullYear() + '-' + ('0' + (t.getMonth() + 1)).slice(-2) + '-' + ('0' + t.getDate()).slice(-2);
   }
+  var today = d(0);
   window.DEMO_DATA = {
+    ok: true, version: 2, updatedAt: new Date().toISOString(), today: today, errors: [],
     giayto: {
-      ok: true, system: 'giayto', updatedAt: new Date().toISOString(),
-      data: {
-        ships: [
-          { shipCode: 'TAU01', shipName: 'Tàu mẫu 01', imo: '0000001', flag: 'Việt Nam', type: 'Hàng rời', status: 'Hoạt động' },
-          { shipCode: 'TAU02', shipName: 'Tàu mẫu 02', imo: '0000002', flag: 'Việt Nam', type: 'Container', status: 'Hoạt động' },
-          { shipCode: 'TAU03', shipName: 'Tàu mẫu 03', imo: '0000003', flag: 'Việt Nam', type: 'Dầu', status: 'Sửa chữa' }
-        ],
-        documents: [
-          { shipCode: 'TAU01', docName: 'Giấy chứng nhận đăng ký', docNumber: 'DK-001', issuer: 'Cục Hàng hải', issueDate: d(-700), expiryDate: d(400), status: '', link: '' },
-          { shipCode: 'TAU01', docName: 'Giấy chứng nhận an toàn trang thiết bị', docNumber: 'AT-011', issuer: 'Đăng kiểm', issueDate: d(-330), expiryDate: d(20), status: '', link: '' },
-          { shipCode: 'TAU02', docName: 'Giấy chứng nhận mạn khô', docNumber: 'MK-202', issuer: 'Đăng kiểm', issueDate: d(-1000), expiryDate: d(-5), status: '', link: '' },
-          { shipCode: 'TAU02', docName: 'Bảo hiểm P&I', docNumber: 'PI-777', issuer: 'Công ty bảo hiểm', issueDate: d(-300), expiryDate: d(45), status: '', link: '' },
-          { shipCode: 'TAU03', docName: 'Giấy chứng nhận ngăn ngừa ô nhiễm dầu', docNumber: 'OP-303', issuer: 'Đăng kiểm', issueDate: d(-200), expiryDate: d(900), status: '', link: '' }
-        ]
-      }
+      ships: [
+        { shipCode: 'TA', shipName: 'Tàu mẫu A', regNo: 'XX 0001', type: 'Tàu khách', status: 'Hoạt động', manager: 'Người phụ trách 1' },
+        { shipCode: 'TB', shipName: 'Tàu mẫu B', regNo: 'XX 0002', type: 'Tàu khách', status: 'Hoạt động', manager: 'Người phụ trách 2' },
+        { shipCode: 'TC', shipName: 'Tàu mẫu C', regNo: 'XX 0003', type: 'Tàu dịch vụ', status: 'Sửa chữa', manager: '' }
+      ],
+      docTypes: [
+        { code: 'DANG_KY', name: 'Giấy chứng nhận đăng ký', hasExpiry: false, required: true, order: 1 },
+        { code: 'DANG_KIEM', name: 'Giấy chứng nhận đăng kiểm', hasExpiry: true, required: true, order: 2 },
+        { code: 'VSATTP', name: 'Giấy chứng nhận VSATTP', hasExpiry: true, required: false, order: 3 }
+      ],
+      documents: [
+        { id: '1', shipCode: 'TA', typeCode: 'DANG_KY', docName: 'Giấy chứng nhận đăng ký', docNumber: 'DK-01', issuer: 'Cơ quan A', issueDate: d(-700), expiryDate: '', files: [] },
+        { id: '2', shipCode: 'TA', typeCode: 'DANG_KIEM', docName: 'Giấy chứng nhận đăng kiểm', docNumber: 'DKM-11', issuer: 'Cơ quan B', issueDate: d(-330), expiryDate: d(20), files: [] },
+        { id: '3', shipCode: 'TB', typeCode: 'DANG_KIEM', docName: 'Giấy chứng nhận đăng kiểm', docNumber: 'DKM-12', issuer: 'Cơ quan B', issueDate: d(-400), expiryDate: d(-5), files: [] },
+        { id: '4', shipCode: 'TB', typeCode: 'VSATTP', docName: 'Giấy chứng nhận VSATTP', docNumber: 'VS-77', issuer: 'Cơ quan C', issueDate: d(-300), expiryDate: d(45), files: [] },
+        { id: '5', shipCode: 'TC', typeCode: 'DANG_KY', docName: 'Giấy chứng nhận đăng ký', docNumber: 'DK-03', issuer: 'Cơ quan A', issueDate: d(-200), expiryDate: '', files: [] }
+      ]
     },
     nhansu: {
-      ok: true, system: 'nhansu', updatedAt: new Date().toISOString(),
-      data: {
-        crew: [
-          { crewId: 'TV001', fullName: 'Thuyền viên A', position: 'Thuyền trưởng', shipCode: 'TAU01', phone: '', signOnDate: d(-120), signOffDate: '', certExpiry: d(300), status: 'Trên tàu' },
-          { crewId: 'TV002', fullName: 'Thuyền viên B', position: 'Máy trưởng', shipCode: 'TAU01', phone: '', signOnDate: d(-90), signOffDate: '', certExpiry: d(30), status: 'Trên tàu' },
-          { crewId: 'TV003', fullName: 'Thuyền viên C', position: 'Đại phó', shipCode: 'TAU02', phone: '', signOnDate: d(-60), signOffDate: '', certExpiry: d(-10), status: 'Trên tàu' },
-          { crewId: 'TV004', fullName: 'Thuyền viên D', position: 'Thủy thủ', shipCode: 'TAU02', phone: '', signOnDate: d(-30), signOffDate: '', certExpiry: d(500), status: 'Trên tàu' },
-          { crewId: 'TV005', fullName: 'Thuyền viên E', position: 'Thợ máy', shipCode: 'TAU04', phone: '', signOnDate: d(-15), signOffDate: '', certExpiry: d(200), status: 'Trên tàu' },
-          { crewId: 'TV006', fullName: 'Thuyền viên F', position: 'Thủy thủ', shipCode: '', phone: '', signOnDate: '', signOffDate: d(-20), certExpiry: d(150), status: 'Nghỉ phép' }
-        ]
-      }
+      ships: [
+        { shipCode: 'TA', shipName: 'Tàu mẫu A' },
+        { shipCode: 'TB', shipName: 'Tàu mẫu B' },
+        { shipCode: 'TC', shipName: 'Tàu mẫu C' },
+        { shipCode: 'TD', shipName: 'Tàu mẫu D' }
+      ],
+      crew: [
+        { crewId: 'TA_1', fullName: 'Thuyền viên 1', shipCode: 'TA', position: 'Thuyền trưởng', department: 'Boong', employmentStatus: 'working', certificate: 'Thuyền trưởng hạng 3', certExpiry: d(300), certificates: [] },
+        { crewId: 'TA_2', fullName: 'Thuyền viên 2', shipCode: 'TA', position: 'Máy trưởng', department: 'Máy', employmentStatus: 'working', certificate: 'Máy trưởng hạng 3', certExpiry: d(30), certificates: [{ type: 'Huấn luyện cơ bản', number: 'HL-2', expiry: d(-3) }] },
+        { crewId: 'TB_1', fullName: 'Thuyền viên 3', shipCode: 'TB', position: 'Thuyền trưởng', department: 'Boong', employmentStatus: 'working', certificate: '', certExpiry: d(-10), certificates: [] },
+        { crewId: 'TB_2', fullName: 'Thuyền viên 4', shipCode: 'TB', position: 'Thủy thủ', department: 'Boong', employmentStatus: 'working', certificate: '', certExpiry: d(500), certificates: [] },
+        { crewId: 'TD_1', fullName: 'Thuyền viên 5', shipCode: 'TD', position: 'Thợ máy', department: 'Máy', employmentStatus: 'working', certificate: '', certExpiry: '', certificates: [] },
+        { crewId: 'X_1', fullName: 'Thuyền viên 6', shipCode: '', position: 'Thủy thủ', department: 'Boong', employmentStatus: 'resigned', certificate: '', certExpiry: d(150), certificates: [] }
+      ],
+      todayTrip: {
+        date: today, locked: false, selected: ['TA', 'TB'],
+        boats: {
+          TA: { route: 'Tuyến mẫu 1', guests: 20, crew: [{ crewId: 'TA_1', role: 'Thuyền trưởng' }, { crewId: 'TB_2', role: 'Thủy thủ' }] },
+          TB: { route: 'Tuyến mẫu 2', guests: 12, crew: [{ crewId: 'TB_1', role: 'Thuyền trưởng' }] }
+        }
+      },
+      onLeave: [{ crewId: 'TA_2', from: d(-1), to: d(2), type: 'P' }]
     }
   };
 })();
