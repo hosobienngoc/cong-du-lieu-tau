@@ -25,13 +25,20 @@
   function can(p) { return !!perms()[p]; }
   function fullInfo() { return perms().personal === 'full'; }
 
+  var API_TIMEOUT = 45000;
   function api(action, payload) {
     var url = apiUrl();
     if (!url) return Promise.reject(new Error('Chưa cài đặt địa chỉ máy chủ (link /exec của Apps Script).'));
     var body = Object.assign({ action: action, token: session && session.token }, payload || {});
     // Gửi dạng text/plain để trình duyệt không cần hỏi trước (CORS) khi gọi Apps Script.
-    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' })
-      .then(function (r) { if (!r.ok) throw new Error('Máy chủ trả lỗi HTTP ' + r.status); return r.text(); })
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, API_TIMEOUT) : null;
+    return fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', signal: ctrl ? ctrl.signal : undefined })
+      .catch(function (e) {
+        if (e && e.name === 'AbortError') throw new Error('Máy chủ phản hồi quá lâu (quá ' + (API_TIMEOUT / 1000) + ' giây). Vui lòng thử lại.');
+        throw new Error('Không kết nối được máy chủ. Kiểm tra mạng Internet rồi thử lại.');
+      })
+      .then(function (r) { if (timer) clearTimeout(timer); if (!r.ok) throw new Error('Máy chủ trả lỗi HTTP ' + r.status); return r.text(); })
       .then(function (t) {
         var j;
         try { j = JSON.parse(t); } catch (e) { throw new Error('Máy chủ không trả JSON. Kiểm tra Web App đã triển khai bản mới với quyền "Anyone".'); }
@@ -64,11 +71,13 @@
       setStatus((session.demo ? 'Dữ liệu mẫu · ' : 'Đã đồng bộ ') + state.loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }), session.demo ? 'demo' : '');
     }).catch(function (e) {
       if (e.code === 'AUTH') { logout(e.message); throw e; }
-      if (e.code === 'MUST_CHANGE') { showChangePassword(true); throw e; }
+      if (e.code === 'MUST_CHANGE') { if (session.user) session.user.mustChange = true; throw e; }
       state.errors = [e.message];
       state.loadedAt = state.loadedAt || new Date();
       setStatus('Lỗi tải dữ liệu', 'err');
-    }).then(function () { state.loading = false; render(); }, function () {});
+    }).then(function () { state.loading = false; render(); }, function (e) {
+      if (e && e.code === 'MUST_CHANGE' && !dlg.open) showChangePassword(true);
+    });
   }
 
   function merge(data) {
@@ -799,7 +808,7 @@
   function roleLabel(k) { var r = state.roles.filter(function (x) { return x.key === k; })[0]; return r ? r.label : k; }
   function loadUsers() {
     var p = session.demo ? Promise.resolve(JSON.parse(JSON.stringify(window.DEMO_USERS))) : api('users.list');
-    return p.then(function (r) { state.users = r.users; state.roles = r.roles; render(); }).catch(function (e) { state.users = []; state.errors = [e.message]; render(); });
+    return p.then(function (r) { state.users = r.users || []; state.roles = r.roles || []; render(); }).catch(function (e) { state.users = []; state.errors = [e.message]; render(); });
   }
   pages.users = function () {
     if (!can('users')) return pageHead('Không có quyền') + '<div class="panel"><div class="empty">Trang này chỉ dành cho quản trị viên.</div></div>';
@@ -836,13 +845,21 @@
       var btn = e.submitter;
       if (!btn || btn.value === 'cancel') return;
       e.preventDefault();
+      if (btn.disabled) return;
       var errEl = form.querySelector('.form-error');
-      if (errEl) errEl.textContent = '';
-      btn.disabled = true;
-      Promise.resolve(onSubmit(form)).then(function (keep) { if (!keep) dlg.close(); })
-        .catch(function (err) { if (errEl) errEl.textContent = err.message; })
-        .then(function () { btn.disabled = false; });
+      if (errEl) { errEl.textContent = ''; errEl.hidden = true; }
+      var label = btn.innerHTML;
+      btn.disabled = true; btn.classList.add('busy'); btn.innerHTML = 'Đang xử lý…';
+      // Bọc trong Promise để lỗi kiểm tra đầu vào (throw ngay lập tức) cũng được hiện ra, không làm treo nút.
+      new Promise(function (res) { res(onSubmit(form)); })
+        .then(function (keep) { if (!keep && dlg.open) dlg.close(); })
+        .catch(function (err) {
+          if (err && err.code === 'AUTH') { dlg.close(); logout(err.message); return; }
+          if (errEl) { errEl.textContent = (err && err.message) || 'Có lỗi xảy ra, vui lòng thử lại.'; errEl.hidden = false; }
+        })
+        .then(function () { btn.disabled = false; btn.classList.remove('busy'); btn.innerHTML = label; });
     });
+    form.addEventListener('input', function () { var el = form.querySelector('.form-error'); if (el && !el.hidden) { el.hidden = true; el.textContent = ''; } });
     if (!dlg.open) dlg.showModal();
     var first = form.querySelector('input:not([type=checkbox]),select'); if (first) first.focus();
   }
@@ -862,8 +879,10 @@
       '<label class="check-row"><input type="checkbox" name="active"' + (u.active ? ' checked' : '') + '> Cho phép đăng nhập</label>' +
       '<div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="save">' + (isNew ? 'Tạo tài khoản' : 'Lưu') + '</button></div>',
       function (form) {
-        var data = { username: form.username.value.trim().toLowerCase(), name: form.name.value.trim(), role: form.role.value,
-          ships: Array.prototype.slice.call(form.querySelectorAll('[name=ships]:checked')).map(function (x) { return x.value; }), active: form.active.checked };
+        var f = form.elements;
+        var data = { username: f.namedItem('username').value.trim().toLowerCase(), name: f.namedItem('name').value.trim(), role: f.namedItem('role').value,
+          ships: Array.prototype.slice.call(form.querySelectorAll('[name=ships]:checked')).map(function (x) { return x.value; }), active: f.namedItem('active').checked };
+        if (!/^[a-z0-9._-]{3,32}$/.test(data.username)) throw new Error('Tên đăng nhập 3–32 ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang.');
         if (session.demo) {
           var ex = state.users.filter(function (x) { return x.username === data.username; })[0];
           if (ex) Object.assign(ex, data); else state.users.push(Object.assign({ lastLogin: '', mustChange: true }, data));
@@ -878,20 +897,37 @@
   function showChangePassword(forced) {
     openDialog('<h2>' + (forced ? 'Đặt mật khẩu mới' : 'Đổi mật khẩu') + '</h2>' + (forced ? '<p class="hint">Đây là lần đăng nhập đầu hoặc mật khẩu vừa được đặt lại. Hãy đặt mật khẩu của riêng bạn (ít nhất 8 ký tự).</p>' : '') +
       '<label class="field">Mật khẩu hiện tại<input class="input" type="password" name="old" autocomplete="current-password"></label>' +
-      '<label class="field">Mật khẩu mới<input class="input" type="password" name="new1" autocomplete="new-password"></label>' +
+      '<label class="field">Mật khẩu mới <span class="hint" id="pw-hint">Ít nhất 8 ký tự</span><input class="input" type="password" name="new1" autocomplete="new-password"></label>' +
       '<label class="field">Nhập lại mật khẩu mới<input class="input" type="password" name="new2" autocomplete="new-password"></label>' +
       '<div class="form-error"></div><div class="dialog-actions">' + (forced ? '<button class="btn" value="logout" type="button" data-act="logout">Đăng xuất</button>' : '<button class="btn" value="cancel" formnovalidate>Hủy</button>') +
       '<button class="btn primary" value="save">Lưu mật khẩu</button></div>',
       function (form) {
-        if (form.new1.value.length < 8) throw new Error('Mật khẩu mới cần ít nhất 8 ký tự.');
-        if (form.new1.value !== form.new2.value) throw new Error('Hai lần nhập mật khẩu mới không khớp.');
-        if (session.demo) return;
-        return api('changePassword', { oldPassword: form.old.value, newPassword: form.new1.value }).then(function (r) {
-          session.user = r.user; saveSession(session);
+        var f = form.elements, oldPw = f.namedItem('old').value, n1 = f.namedItem('new1').value, n2 = f.namedItem('new2').value;
+        if (!oldPw) throw new Error('Vui lòng nhập mật khẩu hiện tại.');
+        if (n1.length < 8) throw new Error('Mật khẩu mới cần ít nhất 8 ký tự (bạn đang nhập ' + n1.length + ' ký tự).');
+        if (n1 !== n2) throw new Error('Hai lần nhập mật khẩu mới không khớp.');
+        if (n1 === oldPw) throw new Error('Mật khẩu mới phải khác mật khẩu hiện tại.');
+        if (session.demo) { setTimeout(function () { notice('Đã đổi mật khẩu (chế độ xem thử, không lưu).'); }, 0); return; }
+        return api('changePassword', { oldPassword: oldPw, newPassword: n1 }).then(function (r) {
+          session.user = r.user; saveSession(session); renderUserChip();
+          setTimeout(function () { notice('Đã đổi mật khẩu thành công. Lần đăng nhập sau hãy dùng mật khẩu mới.'); }, 0);
           if (forced) loadAll();
         });
       });
-    if (forced) dlg.addEventListener('cancel', function (e) { e.preventDefault(); }, { once: true });
+    var nf = dlg.querySelector('[name=new1]'), hint = dlg.querySelector('#pw-hint');
+    nf.addEventListener('input', function () {
+      var n = nf.value.length;
+      hint.textContent = n === 0 ? 'Ít nhất 8 ký tự' : (n < 8 ? 'Còn thiếu ' + (8 - n) + ' ký tự' : 'Đủ độ dài ✓');
+      hint.className = 'hint ' + (n === 0 ? '' : (n < 8 ? 'bad' : 'good'));
+    });
+    if (forced) {
+      var block = function (e) { e.preventDefault(); };
+      dlg.addEventListener('cancel', block);
+      dlg.addEventListener('close', function () { dlg.removeEventListener('cancel', block); }, { once: true });
+    }
+  }
+  function notice(msg) {
+    openDialog('<h2>Thông báo</h2><p>' + esc(msg) + '</p><div class="dialog-actions"><button class="btn primary" value="cancel">Đóng</button></div>', function () {});
   }
   function showServerSettings() {
     openDialog('<h2>Cài đặt máy chủ</h2><p class="hint">Link Web App của dự án Apps Script "Api_CongChung" (kết thúc bằng /exec). Chỉ lưu trên trình duyệt này.</p>' +
@@ -899,10 +935,10 @@
       '<label class="field">Cảnh báo trước khi hết hạn (ngày)<input class="input" name="warn" type="number" min="1" max="730" value="' + esc(prefs.warnDays) + '"></label>' +
       '<div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="save">Lưu</button></div>',
       function (form) {
-        var url = form.url.value.trim();
+        var url = form.elements.namedItem('url').value.trim();
         if (url && !/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) throw new Error('Link phải là link Web App của Google Apps Script (https://script.google.com/...).');
         if (url) localStorage.setItem(KEY_SERVER, url); else localStorage.removeItem(KEY_SERVER);
-        prefs.warnDays = Number(form.warn.value) || 60; savePrefs();
+        prefs.warnDays = Number(form.elements.namedItem('warn').value) || 60; savePrefs();
         if (session && !document.getElementById('app').hidden) render(); else showLogin();
       });
   }
@@ -950,7 +986,7 @@
     document.getElementById('app').hidden = false;
     renderUserChip();
     render();
-    loadAll().then(function () { if (session && session.user && session.user.mustChange) showChangePassword(true); });
+    loadAll().then(function () { if (session && session.user && session.user.mustChange && !dlg.open) showChangePassword(true); });
   }
   function renderUserChip() {
     var u = session.user || {};
