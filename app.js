@@ -299,14 +299,18 @@
       '<div class="panel-body ' + (opts.flush ? 'flush' : '') + '">' + body + '</div></section>';
   }
   // cols: ['Tên' | {label, cls}] ; rows: [{cells:[html | {html, v, cls}], href}]
-  function table(cols, rows, empty) {
+  function table(cols, rows, empty, opts) {
     if (!rows.length) return '<div class="empty">' + (empty || 'Không có dữ liệu.') + '</div>';
-    return '<div class="table-wrap"><table><thead><tr>' +
+    // Trên điện thoại mỗi dòng thành 1 thẻ; data-label là nhãn hiện bên trái từng ô. keep = giữ dạng bảng.
+    var labels = cols.map(function (c) { c = typeof c === 'string' ? { label: c } : c; return String(c.label || '').replace(/<[^>]*>/g, ''); });
+    return '<div class="table-wrap' + (opts && opts.keep ? ' keep' : ' cardable') + '"><table><thead><tr>' +
       cols.map(function (c) { c = typeof c === 'string' ? { label: c } : c; return '<th class="' + (c.cls || '') + '">' + c.label + '</th>'; }).join('') +
       '</tr></thead><tbody>' + rows.map(function (r) {
-        return '<tr' + (r.href ? ' class="clickable" data-href="' + esc(r.href) + '"' : '') + '>' + r.cells.map(function (c) {
+        return '<tr' + (r.href ? ' class="clickable" data-href="' + esc(r.href) + '"' : '') + '>' + r.cells.map(function (c, i) {
           c = c !== null && typeof c === 'object' ? c : { html: c };
-          return '<td class="' + (c.cls || '') + '"' + (c.v !== undefined ? ' data-v="' + esc(c.v) + '"' : '') + '>' + (c.html === undefined || c.html === null ? '' : c.html) + '</td>';
+          var html = c.html === undefined || c.html === null ? '' : String(c.html);
+          var blank = html === '' || html === '—' || html === '<span class="sub">—</span>';
+          return '<td class="' + (c.cls || '') + (blank ? ' blank' : '') + '" data-label="' + esc(labels[i] || '') + '"' + (c.v !== undefined ? ' data-v="' + esc(c.v) + '"' : '') + '>' + (blank ? html : '<span class="cv">' + html + '</span>') + '</td>';
         }).join('') + '</tr>';
       }).join('') + '</tbody></table></div>';
   }
@@ -420,7 +424,7 @@
     if (can('trips')) row1.push(panel('Chuyến hôm nay ' + (trip ? (trip.locked ? '<span class="badge ok">Đã chốt</span>' : '<span class="badge warn">Chưa chốt</span>') : ''), tripHtml, { flush: true, link: ['#/chuyen-hom-nay', 'Chi tiết'] }));
     if (row1.length) h += '<div class="grid ' + (row1.length > 1 ? 'cols-3-2' : '') + ' mb">' + row1.join('') + '</div>';
     var row2 = [];
-    if (can('docs') || can('crew')) row2.push(panel('Tình trạng thời hạn', stack + '<div style="margin:16px -20px -18px">' + table(['Loại', { label: 'Tổng', cls: 'num' }, { label: 'Sắp hết hạn', cls: 'num' }, { label: 'Quá hạn', cls: 'num' }], byKind.filter(function (r, i) { return i === 0 ? can('docs') : can('crew'); })) + '</div>'));
+    if (can('docs') || can('crew')) row2.push(panel('Tình trạng thời hạn', stack + '<div style="margin:16px -20px -18px">' + table(['Loại', { label: 'Tổng', cls: 'num' }, { label: 'Sắp hết hạn', cls: 'num' }, { label: 'Quá hạn', cls: 'num' }], byKind.filter(function (r, i) { return i === 0 ? can('docs') : can('crew'); }), '', { keep: true }) + '</div>'));
     if (can('crew')) row2.push(panel('Thuyền viên đang làm theo tàu', bars, { link: ['#/tau', 'Đội tàu'] }));
     if (row2.length) h += '<div class="grid ' + (row2.length > 1 ? 'cols-2' : '') + '">' + row2.join('') + '</div>';
     return h;
@@ -555,7 +559,7 @@
     h += '<section class="panel mb"><div class="profile-head"><span class="avatar lg">' + initials(c.fullName) + '</span><div style="flex:1;min-width:200px"><h1 class="page-title">' + esc(c.fullName) + '</h1><div class="page-sub">' +
       esc([c.position, c.department].filter(Boolean).join(' · ')) + ' · ' + shipLink(c.shipCode) + '</div><div class="ship-flags" style="margin-top:8px">' + statusBadge(c) +
       (trip ? ' <span class="badge info">Hôm nay đi tàu ' + esc(trip.shipCode) + (trip.role ? ' · ' + esc(trip.role) : '') + '</span>' : '') +
- + '</div></div></div></section>';
+      '</div></div></div></section>';
 
     var personal = dl([['Mã thuyền viên', esc(c.crewId)], ['Họ tên', esc(c.fullName)], ['Giới tính', esc(c.gender)]].concat(fullInfo() ? [['Ngày sinh', fmtDate(c.dob)], ['Số CCCD', esc(c.doc)]] : []).concat([
       ['Quốc tịch', esc(c.nationality)], ['Điện thoại', c.phone ? '<a href="tel:' + esc(String(c.phone).replace(/\s/g, '')) + '">' + esc(c.phone) + '</a>' : '']]));
@@ -1033,6 +1037,15 @@
       var n = m.badge && state.loadedAt ? m.badge() : 0;
       return '<a class="menu-item' + (section === m.path ? ' active' : '') + '" href="#/' + m.path + '" title="' + esc(m.label) + '">' + icon(m.ico) + '<span>' + m.label + '</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</a>';
     }).join('');
+    // Thanh điều hướng dưới cùng trên điện thoại: 4 mục hay dùng + nút Menu.
+    var SHORT = { dashboard: 'Tổng quan', lich: 'Lịch', 'thuyen-vien': 'Thuyền viên', 'canh-bao': 'Cảnh báo', tau: 'Đội tàu', 'giay-to': 'Giấy tờ', 'chuyen-hom-nay': 'Chuyến' };
+    var pick = ['dashboard', 'lich', 'thuyen-vien', 'canh-bao', 'tau', 'giay-to', 'chuyen-hom-nay'].map(function (k) { return MENU.filter(function (m) { return m.path === k; })[0]; })
+      .filter(function (m) { return m && (!m.show || m.show()); }).slice(0, 4);
+    var inBar = pick.some(function (m) { return m.path === section; });
+    document.getElementById('bottom-nav').innerHTML = pick.map(function (m) {
+      var n = m.badge && state.loadedAt ? m.badge() : 0;
+      return '<a class="bn-item' + (section === m.path ? ' active' : '') + '" href="#/' + m.path + '">' + icon(m.ico) + (n ? '<span class="bn-count">' + n + '</span>' : '') + '<span>' + SHORT[m.path] + '</span></a>';
+    }).join('') + '<button type="button" class="bn-item' + (inBar ? '' : ' active') + '" data-act="open-menu">' + icon('menu') + '<span>Thêm</span></button>';
     document.getElementById('sidebar-meta').textContent = session && session.demo ? 'Đang xem dữ liệu mẫu' : (state.loadedAt ? 'Cập nhật lúc ' + state.loadedAt.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) : '');
   }
   function showBanner() {
@@ -1171,9 +1184,11 @@
     else if (a === 'change-password') { dd.hidden = true; showChangePassword(false); }
     else if (a === 'server') showServerSettings();
     else if (a === 'demo') startDemo();
+    else if (a === 'open-menu') document.body.classList.add('menu-open');
   });
 
   hydrateIcons(document);
+  if (window.matchMedia && matchMedia('(max-width: 640px)').matches) document.getElementById('global-q').placeholder = 'Tìm tàu, người, CCCD…';
   if (cfg.title) document.title = cfg.title;
   if (session && (session.token || session.demo)) startApp(); else showLogin();
 })();
