@@ -91,6 +91,10 @@ function doPost(e) {
       if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
       return cong_json_(cong_filterFor_(cong_getFull_(!!req.nocache && ROLES[user.role].users), user));
     }
+    if (a === 'personSheet') {
+      if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
+      return cong_json_(cong_personSheet_(user, req));
+    }
     if (a === 'timesheet') {
       if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
       return cong_json_(cong_timesheet_(user, req));
@@ -416,6 +420,55 @@ function cong_timesheet_(user, req) {
   var drafts = days.filter(function (iso) { return iso <= todayIso && !(idx.trips[iso] && idx.trips[iso].locked); }).map(function (iso) { return Number(iso.slice(8)); });
   cong_log_(user.username, 'timesheet', month);
   return { ok: true, month: month, days: n, today: todayIso, drafts: drafts, rows: rows, codeNames: CONG_CONFIG.codeNames, codeOrder: CONG_CONFIG.codeOrder };
+}
+
+/**
+ * Bảng công + lịch nghỉ dự kiến của 1 thuyền viên trong 1 tháng (month = yyyy-MM) hoặc cả năm (year = yyyy).
+ * Kiểm tra phạm vi tàu như cong_timesheet_. Không gửi lý do.
+ */
+function cong_personSheet_(user, req) {
+  var role = ROLES[user.role];
+  if (!role || !role.leave) return { ok: false, error: 'Bạn không có quyền xem bảng công.' };
+  var crewId = String(req.crewId || '').trim();
+  var month = String(req.month || ''), year = String(req.year || '');
+  var from, to;
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    var n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    from = month + '-01'; to = month + '-' + ('0' + n).slice(-2);
+  } else if (/^\d{4}$/.test(year)) { from = year + '-01-01'; to = year + '-12-31'; month = ''; }
+  else return { ok: false, error: 'Khoảng thời gian không hợp lệ.' };
+  var tz = Session.getScriptTimeZone();
+  var todayIso = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var ns = SpreadsheetApp.openById(CONG_CONFIG.nhanSuSpreadsheetId);
+  var rec = cong_readJsonTable_(ns, 'ThuyenVien').filter(function (r) { return r.id === crewId; })[0];
+  if (!rec) return { ok: false, error: 'Không tìm thấy thuyền viên.' };
+  var j = rec.j, p = { crewId: rec.id, shipCode: cong_code_(j.boatId), _raw: { employmentStatus: j.employmentStatus, terminationDate: j.terminationDate } };
+  var scope = cong_shipsList_(user.ships);
+  if (role.needShips && !scope.length) scope = ['__NONE__'];
+  if (scope.length && scope.indexOf(p.shipCode) < 0) return { ok: false, error: 'Thuyền viên này không thuộc tàu bạn được xem.' };
+  var idx = cong_attIndex_(ns, tz), codes = {}, edited = [], moved = {}, drafts = [];
+  for (var d = from; d <= to; d = cong_shiftIso_(d, 1, tz)) {
+    var c = cong_attCode_(idx, d, p, tz);
+    if (c) {
+      codes[d] = c.code;
+      if (c.src === 'sua') edited.push(d);
+      if (c.boat && c.boat !== p.shipCode) moved[d] = c.boat;
+    } else if (d <= todayIso && !(idx.trips[d] && idx.trips[d].locked)) drafts.push(d);
+  }
+  var planned = [];
+  var sheet = cong_findPlanSheet_(ns);
+  if (sheet) cong_readJsonTable_(ns, sheet).forEach(function (r) {
+    var pj = r.j, m = String(pj.month || '').slice(0, 7), days = (pj.days || {})[crewId];
+    if (!/^\d{4}-\d{2}$/.test(m) || !days || !days.length) return;
+    days.forEach(function (x) {
+      var iso = m + '-' + ('0' + Number(x)).slice(-2);
+      if (iso >= from && iso <= to) planned.push({ date: iso, status: String(pj.status || 'draft'), shipCode: cong_code_(pj.boatId) });
+    });
+  });
+  planned.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+  return { ok: true, crewId: crewId, fullName: j.name || rec.label, shipCode: p.shipCode, position: j.primaryRole || '', employmentStatus: j.employmentStatus || 'working',
+    from: from, to: to, month: month, year: from.slice(0, 4), today: todayIso, codes: codes, edited: edited, moved: moved, drafts: drafts, planned: planned,
+    codeNames: CONG_CONFIG.codeNames, codeOrder: CONG_CONFIG.codeOrder };
 }
 
 /** Cột deleted: trống / 0 / false / không = còn; còn lại (TRUE, 1, ngày giờ xóa...) = đã xóa. */
