@@ -815,7 +815,10 @@
   var TS_NAMES = { P: 'Ngày nghỉ theo quy định', PN: 'Nghỉ phép năm', 'Ô': 'Nghỉ ốm', RO: 'Việc riêng không lương', RC: 'Việc riêng có lương', TS: 'Thai sản', BU: 'Nghỉ bù', KP: 'Nghỉ không phép', X: 'Tàu đỗ nghỉ không khách', Sc: 'Tàu đỗ sửa chữa', 'NĐ': 'Đi ngủ đêm', HD: 'Đi làm hướng dẫn viên', TV: 'Thăm vịnh trong ngày', TN: 'Đi tàu ngoài', 'LĐ': 'Tàu lên đà', BA: 'Tàu tránh bão', H: 'Đi học, đi họp' };
   var WD_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
   function tsMonthNow() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
-  state.ts = { month: tsMonthNow(), data: null, loading: false, error: '', ship: '', q: '', open: {} };
+  state.ts = { mode: 'month', month: tsMonthNow(), year: tsMonthNow().slice(0, 4), data: null, loading: false, error: '', ship: '', q: '', open: {} };
+  // Khóa kỳ đang xem (tháng yyyy-mm hoặc năm yyyy) và kỳ của dữ liệu đã tải.
+  function tsKey() { var ts = state.ts; return ts.mode === 'year' ? 'y' + ts.year : ts.month; }
+  function tsDataKey(d) { return d ? (d.month ? d.month : 'y' + d.year) : ''; }
   function tsShift(m, n) { var d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
   function tsWeekday(month, day) { return new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, day).getDay(); }
   function tsDemo(month) {
@@ -833,11 +836,21 @@
     });
     return { ok: true, month: month, days: n, today: todayIso, drafts: [], rows: rows, codeNames: TS_NAMES, codeOrder: TS_ORDER };
   }
+  function tsDemoYear(year) {
+    var out = { ok: true, year: year, today: isoOf(new Date()), drafts: 0, rows: [], codeNames: TS_NAMES, codeOrder: TS_ORDER }, by = {};
+    for (var k = 1; k <= 12; k++) tsDemo(year + '-' + ('0' + k).slice(-2)).rows.forEach(function (r) {
+      var o = by[r.crewId];
+      if (!o) { o = by[r.crewId] = { crewId: r.crewId, fullName: r.fullName, shipCode: r.shipCode, position: r.position, months: [], movedDays: 0, editedDays: 0 }; for (var i = 0; i < 12; i++) o.months.push({}); out.rows.push(o); }
+      r.codes.forEach(function (c) { if (c) o.months[k - 1][c] = (o.months[k - 1][c] || 0) + 1; });
+    });
+    return out;
+  }
   function loadTimesheet() {
-    var ts = state.ts, month = ts.month;
+    var ts = state.ts, key = tsKey();
     ts.loading = true; ts.error = '';
-    var p = session.demo ? Promise.resolve(tsDemo(month)) : api('timesheet', { month: month });
-    p.then(function (r) { if (ts.month !== month) return; ts.data = r; })
+    var p = ts.mode === 'year' ? (session.demo ? Promise.resolve(tsDemoYear(ts.year)) : api('timesheet', { year: ts.year }))
+      : (session.demo ? Promise.resolve(tsDemo(ts.month)) : api('timesheet', { month: ts.month }));
+    p.then(function (r) { if (tsKey() !== key) return; ts.data = r; })
       .catch(function (e) { if (e.code === 'AUTH') { logout(e.message); return; } ts.error = e.message; ts.data = null; })
       .then(function () { ts.loading = false; if (route().page === 'timesheet') render(); });
   }
@@ -846,7 +859,9 @@
     return (d.rows || []).filter(function (r) {
       return (!ts.ship || r.shipCode === ts.ship) && (!q || String(r.fullName).toLowerCase().indexOf(q) >= 0 || String(r.crewId).toLowerCase().indexOf(q) >= 0);
     }).map(function (r) {
-      var tally = {}; r.codes.forEach(function (c) { if (c) tally[c] = (tally[c] || 0) + 1; });
+      var tally = {};
+      if (r.months) r.months.forEach(function (mo) { Object.keys(mo).forEach(function (c) { tally[c] = (tally[c] || 0) + mo[c]; }); });
+      else r.codes.forEach(function (c) { if (c) tally[c] = (tally[c] || 0) + 1; });
       return Object.assign({ tally: tally }, r);
     });
   }
@@ -858,20 +873,23 @@
     return '<nav class="tabs ts-tabs">' + t.map(function (x) { return '<a class="tab' + (x[0] === active ? ' active' : '') + '" href="' + x[2] + '">' + x[1] + '</a>'; }).join('') + '</nav>';
   }
   pages.timesheet = function () {
-    var ts = state.ts, d = ts.data;
-    if (!ts.loading && (!d || d.month !== ts.month) && !ts.error) { loadTimesheet(); }
-    var m = ts.month, label = 'Tháng ' + Number(m.slice(5, 7)) + '/' + m.slice(0, 4);
+    var ts = state.ts, d = ts.data, key = tsKey();
+    if (!ts.loading && tsDataKey(d) !== key && !ts.error) { loadTimesheet(); }
+    var isYear = ts.mode === 'year', m = ts.month, label = isYear ? 'Năm ' + ts.year : 'Tháng ' + Number(m.slice(5, 7)) + '/' + m.slice(0, 4);
+    var isNow = isYear ? ts.year === tsMonthNow().slice(0, 4) : m === tsMonthNow();
     var ships = state.ships.filter(function (s) { return s.inNhanSu; });
     var head = pageHead('Bảng công', 'Đọc trực tiếp từ hệ thống nhân sự, tính như bảng công gốc: Sửa công > Báo nghỉ đã duyệt > ngày đã chốt.',
-      '', '<button type="button" class="btn primary" data-ts="export"' + (d && d.month === m && !ts.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>') + tsTabs('cong');
-    var bar = '<div class="ts-bar"><div class="seg period-nav"><button type="button" data-ts="prev" aria-label="Tháng trước">' + icon('left') + '</button>' +
-      '<span class="period">' + label + '</span><button type="button" data-ts="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
-      '<div class="ts-month">' + (m === tsMonthNow() ? '' : '<button type="button" class="btn sm" data-ts="now">Về tháng này</button>') + '</div>' +
+      '', '<button type="button" class="btn primary" data-ts="export"' + (tsDataKey(d) === key && !ts.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>') + tsTabs('cong');
+    var bar = '<div class="ts-bar"><div class="seg"><button type="button" data-ts="mode-month" class="' + (isYear ? '' : 'on') + '">Tháng</button><button type="button" data-ts="mode-year" class="' + (isYear ? 'on' : '') + '">Năm</button></div>' +
+      '<div class="seg period-nav"><button type="button" data-ts="prev" aria-label="Trước">' + icon('left') + '</button>' +
+      '<span class="period">' + label + '</span><button type="button" data-ts="next" aria-label="Sau">' + icon('right') + '</button></div>' +
+      '<div class="ts-month">' + (isNow ? '' : '<button type="button" class="btn sm" data-ts="now">' + (isYear ? 'Về năm nay' : 'Về tháng này') + '</button>') + '</div>' +
       '<select data-ts-ship><option value="">Tất cả tàu</option>' + ships.map(function (s) { return '<option value="' + esc(s.shipCode) + '"' + (s.shipCode === ts.ship ? ' selected' : '') + '>' + esc(s.shipCode + (s.shipName && s.shipName !== s.shipCode ? ' · ' + s.shipName : '')) + '</option>'; }).join('') + '</select>' +
       '<input class="input" type="search" data-ts-q placeholder="Tìm tên thuyền viên…" value="' + esc(ts.q) + '"></div>';
-    if (ts.loading || !d || d.month !== m) {
+    if (ts.loading || tsDataKey(d) !== key) {
       return head + '<section class="panel">' + bar + (ts.error ? '<div class="empty err-text">' + esc(ts.error) + '</div>' : '<div class="empty">Đang đọc bảng công ' + label.toLowerCase() + '…</div>') + '</section>';
     }
+    if (isYear) return tsYearView(head, bar);
     var rows = tsRows(), n = d.days;
     var order = (d.codeOrder || TS_ORDER), names = Object.assign({}, TS_NAMES, d.codeNames || {});
     var used = order.filter(function (c) { return rows.some(function (r) { return r.tally[c]; }); });
@@ -889,7 +907,7 @@
       var wd = tsWeekday(m, x);
       return '<th class="' + (wd === 0 ? 'sun' : '') + (x === todayDay ? ' today' : '') + '"><span>' + x + '</span><small>' + WD_SHORT[wd] + '</small></th>';
     }).join('') + used.map(function (c) { return '<th class="ts-total">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) {
-      return '<tr><th class="ts-name"><a href="#/bang-cong/' + encodeURIComponent(r.crewId) + '" title="Xem chi tiết công của người này">' + esc(r.fullName) + '</a><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></th>' +
+      return '<tr><th class="ts-name"><a href="#/bang-cong/' + encodeURIComponent(r.crewId) + '" data-ts-person title="Xem chi tiết công của người này">' + esc(r.fullName) + '</a><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></th>' +
         r.codes.map(function (c, k) {
           var day = k + 1, mv = r.moved && r.moved[day], ed = r.edited && r.edited.indexOf(day) >= 0, wd = tsWeekday(m, day);
           var t = [names[c] || '', mv ? 'Điều động sang tàu ' + mv : '', ed ? 'Đã sửa công' : ''].filter(Boolean).join(' · ');
@@ -909,12 +927,64 @@
         grid += '</div>';
       }
       return '<div class="ts-card"><button type="button" class="ts-card-head" data-ts-open="' + esc(r.crewId) + '"><div><b>' + esc(r.fullName) + '</b><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></div>' + icon(open ? 'left' : 'right') + '</button>' +
-        '<div class="ts-chips">' + chips + '</div>' + grid + '<a class="ts-more" href="#/bang-cong/' + encodeURIComponent(r.crewId) + '">Xem chi tiết công theo tháng / năm →</a></div>';
+        '<div class="ts-chips">' + chips + '</div>' + grid + '<a class="ts-more" href="#/bang-cong/' + encodeURIComponent(r.crewId) + '" data-ts-person>Xem chi tiết công theo tháng / năm →</a></div>';
     }).join('') + '</div>';
     return head + '<section class="panel">' + bar + notes + sum + table + cards + legend + '</section>';
   };
+  // Bảng công theo năm: tổng từng ký hiệu trong năm và chi tiết theo 12 tháng.
+  function tsUsed(rows, d) {
+    var order = d.codeOrder || TS_ORDER;
+    var used = order.filter(function (c) { return rows.some(function (r) { return r.tally[c]; }); });
+    rows.forEach(function (r) { Object.keys(r.tally).forEach(function (c) { if (used.indexOf(c) < 0) used.push(c); }); });
+    return used;
+  }
+  function tsYearView(head, bar) {
+    var ts = state.ts, d = ts.data, rows = tsRows(), used = tsUsed(rows, d), names = Object.assign({}, TS_NAMES, d.codeNames || {});
+    var nowM = d.today && d.today.slice(0, 4) === d.year ? Number(d.today.slice(5, 7)) : 0;
+    var notes = d.drafts ? '<div class="note warn">' + d.drafts + ' ngày trong năm chưa chốt danh sách chạy tàu nên chưa được tính công.</div>' : '';
+    var legend = used.length ? '<div class="ts-legend">' + used.map(function (c) { return '<span>' + tsCode(c) + esc(names[c] || c) + '</span>'; }).join('') + '</div>' : '';
+    var totals = {}; rows.forEach(function (r) { Object.keys(r.tally).forEach(function (c) { totals[c] = (totals[c] || 0) + r.tally[c]; }); });
+    var sum = '<div class="ts-sum">' + rows.length + ' người · cả năm ' + esc(d.year) + (used.length ? ' · ' + used.map(function (c) { return esc(c) + ': <b>' + totals[c] + '</b>'; }).join(' · ') : '') + '</div>';
+    if (!rows.length) return head + '<section class="panel">' + bar + notes + '<div class="empty">Không có thuyền viên phù hợp.</div></section>';
+    function cell(mo) {
+      var ks = used.filter(function (c) { return mo[c]; });
+      return ks.length ? '<div class="tsy-cell">' + ks.map(function (c) { return '<span>' + tsCode(c) + '<em>' + mo[c] + '</em></span>'; }).join('') + '</div>' : '';
+    }
+    // Cột "Cả năm" đứng ngay sau tên để thấy tổng mà không phải cuộn ngang; 12 tháng ở sau, bấm tên tháng để mở bảng công tháng đó.
+    var table = '<div class="ts-wrap"><table class="ts-table tsy-table"><thead><tr><th class="ts-name">Thuyền viên</th>' +
+      used.map(function (c, i) { return '<th class="ts-total' + (i === used.length - 1 ? ' tsy-last' : '') + '" title="' + esc(names[c] || c) + ' · cả năm">' + tsCode(c) + '</th>'; }).join('') +
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (k) { return '<th class="tsy-m' + (k === nowM ? ' today' : '') + '"><button type="button" class="tsy-go" data-ts-month="' + k + '" title="Xem bảng công tháng ' + k + '">Tháng ' + k + '</button></th>'; }).join('') +
+      '</tr></thead><tbody>' + rows.map(function (r) {
+        return '<tr><th class="ts-name"><a href="#/bang-cong/' + encodeURIComponent(r.crewId) + '" data-ts-person title="Xem chi tiết công cả năm của người này">' + esc(r.fullName) + '</a><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></th>' +
+          used.map(function (c, i) { return '<td class="ts-total' + (i === used.length - 1 ? ' tsy-last' : '') + '">' + (r.tally[c] || '') + '</td>'; }).join('') +
+          r.months.map(function (mo, k) { return '<td class="tsy-m' + (k + 1 === nowM ? ' today' : '') + '">' + cell(mo) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table></div>';
+    var cards = '<div class="ts-cards">' + rows.map(function (r) {
+      var open = !!ts.open[r.crewId];
+      var chips = used.filter(function (c) { return r.tally[c]; }).map(function (c) { return '<span class="ts-chip">' + tsCode(c) + '<em>' + r.tally[c] + '</em></span>'; }).join('') || '<span class="sub">Chưa có công</span>';
+      var grid = open ? '<div class="tsy-list">' + r.months.map(function (mo, k) { var c = cell(mo); return c ? '<div><b>Tháng ' + (k + 1) + '</b>' + c + '</div>' : ''; }).join('') + '</div>' : '';
+      return '<div class="ts-card"><button type="button" class="ts-card-head" data-ts-open="' + esc(r.crewId) + '"><div><b>' + esc(r.fullName) + '</b><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></div>' + icon(open ? 'left' : 'right') + '</button>' +
+        '<div class="ts-chips">' + chips + '</div>' + grid + '<a class="ts-more" href="#/bang-cong/' + encodeURIComponent(r.crewId) + '" data-ts-person>Xem chi tiết công cả năm →</a></div>';
+    }).join('') + '</div>';
+    return head + '<section class="panel">' + bar + notes + sum + table + cards + legend + '</section>';
+  }
+  function exportTimesheetYear() {
+    var ts = state.ts, d = ts.data, rows = tsRows(), y = d.year, order = d.codeOrder || TS_ORDER, names = Object.assign({}, TS_NAMES, d.codeNames || {});
+    var title = 'BẢNG CÔNG NĂM ' + y + (ts.ship ? ' · Tàu ' + ts.ship : '');
+    var s1 = { name: 'Tổng hợp năm', rows: [[title], ['STT', 'Họ tên', 'Tàu', 'Chức vụ'].concat(order).concat(['Ngày ở tàu khác'])].concat(rows.map(function (r, k) {
+        return [k + 1, r.fullName, r.shipCode, r.position || ''].concat(order.map(function (c) { return r.tally[c] || 0; })).concat([r.movedDays || 0]);
+      })), widths: [5, 26, 8, 16].concat(order.map(function () { return 6; })).concat([12]), freeze: { rows: 2, cols: 2 }, autoFilterRow: 2,
+      styles: function (r, c) { return r === 0 ? 0 : r === 1 ? 1 : c >= 4 ? 2 : 0; } };
+    var det = [[title + ' · CHI TIẾT THEO THÁNG'], ['Họ tên', 'Tàu', 'Chức vụ', 'Tháng'].concat(order)];
+    rows.forEach(function (r) { r.months.forEach(function (mo, k) { det.push([r.fullName, r.shipCode, r.position || '', (k + 1) + '/' + y].concat(order.map(function (c) { return mo[c] || 0; }))); }); });
+    var s2 = { name: 'Theo tháng', rows: det, widths: [26, 8, 16, 9].concat(order.map(function () { return 6; })), freeze: { rows: 2, cols: 1 }, autoFilterRow: 2,
+      styles: function (r, c) { return r === 0 ? 0 : r === 1 ? 1 : c >= 3 ? 2 : 0; } };
+    var s3 = { name: 'Ký hiệu', rows: [['Ký hiệu', 'Ý nghĩa']].concat(order.map(function (c) { return [c, names[c] || c]; })), widths: [10, 40] };
+    XLSX_LITE.download(XLSX_LITE.workbook([s1, s2, s3]), 'Bang_cong_nam_' + y + (ts.ship ? '_' + ts.ship : '') + '.xlsx');
+  }
   function exportTimesheet() {
     var ts = state.ts, d = ts.data; if (!d) return;
+    if (d.year && !d.month) return exportTimesheetYear();
     var rows = tsRows(), m = d.month, n = d.days, order = d.codeOrder || TS_ORDER, names = Object.assign({}, TS_NAMES, d.codeNames || {});
     var days = []; for (var i = 1; i <= n; i++) days.push(i);
     var title = 'BẢNG CÔNG THÁNG ' + Number(m.slice(5, 7)) + '/' + m.slice(0, 4);
@@ -945,9 +1015,17 @@
     if (b) {
       var a = b.getAttribute('data-ts'), ts = state.ts;
       if (a === 'export') { try { exportTimesheet(); } catch (err) { alertBox('Không xuất được file: ' + err.message); } return; }
-      ts.month = a === 'prev' ? tsShift(ts.month, -1) : a === 'next' ? tsShift(ts.month, 1) : tsMonthNow();
+      if (a === 'mode-month' || a === 'mode-year') {
+        ts.mode = a.slice(5);
+        if (ts.mode === 'year') ts.year = ts.month.slice(0, 4); else if (ts.month.slice(0, 4) !== ts.year) ts.month = ts.year === tsMonthNow().slice(0, 4) ? tsMonthNow() : ts.year + '-01';
+      } else if (ts.mode === 'year') ts.year = a === 'now' ? tsMonthNow().slice(0, 4) : String(Number(ts.year) + (a === 'prev' ? -1 : 1));
+      else ts.month = a === 'prev' ? tsShift(ts.month, -1) : a === 'next' ? tsShift(ts.month, 1) : tsMonthNow();
       ts.error = ''; ts.open = {}; render(); return;
     }
+    var gm = e.target.closest('[data-ts-month]');
+    if (gm) { var t0 = state.ts; t0.mode = 'month'; t0.month = t0.year + '-' + ('0' + gm.getAttribute('data-ts-month')).slice(-2); t0.error = ''; t0.open = {}; render(); return; }
+    // Sang chi tiết một người: mở đúng kỳ đang xem (tháng hoặc năm).
+    if (e.target.closest('[data-ts-person]')) { var t1 = state.ts; state.tsp.mode = t1.mode; state.tsp.year = t1.mode === 'year' ? t1.year : t1.month.slice(0, 4); state.tsp.month = t1.month; }
     var o = e.target.closest('[data-ts-open]');
     if (o) { var id = o.getAttribute('data-ts-open'); state.ts.open[id] = !state.ts.open[id]; render(); }
   });

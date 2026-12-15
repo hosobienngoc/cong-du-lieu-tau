@@ -382,6 +382,7 @@ function cong_attCode_(idx, iso, p, tz) {
 function cong_timesheet_(user, req) {
   var role = ROLES[user.role];
   if (!role || !role.leave) return { ok: false, error: 'Bạn không có quyền xem bảng công.' };
+  if (/^\d{4}$/.test(String(req.year || '')) && !req.month) return cong_timesheetYear_(user, String(req.year));
   var month = String(req.month || '');
   if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'Tháng không hợp lệ.' };
   var tz = Session.getScriptTimeZone();
@@ -424,6 +425,56 @@ function cong_timesheet_(user, req) {
   var drafts = days.filter(function (iso) { return iso <= todayIso && !(idx.trips[iso] && idx.trips[iso].locked); }).map(function (iso) { return Number(iso.slice(8)); });
   cong_log_(user.username, 'timesheet', month);
   return { ok: true, month: month, days: n, today: todayIso, drafts: drafts, rows: rows, codeNames: CONG_CONFIG.codeNames, codeOrder: CONG_CONFIG.codeOrder };
+}
+
+/**
+ * Bảng công cả năm (year = yyyy): mỗi người có số ngày theo từng ký hiệu của từng tháng (months[0..11]).
+ * Cùng quy tắc và phạm vi tàu như bảng công tháng. Không gửi lý do.
+ */
+function cong_timesheetYear_(user, year) {
+  var role = ROLES[user.role];
+  var tz = Session.getScriptTimeZone();
+  var todayIso = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var days = [];
+  for (var d = year + '-01-01'; d <= year + '-12-31'; d = cong_shiftIso_(d, 1, tz)) days.push(d);
+  var ns = SpreadsheetApp.openById(CONG_CONFIG.nhanSuSpreadsheetId);
+  var idx = cong_attIndex_(ns, tz);
+  var scope = cong_shipsList_(user.ships);
+  if (role.needShips && !scope.length) scope = ['__NONE__'];
+  var shipOrder = {};
+  cong_readJsonTable_(ns, 'Tau').forEach(function (r, k) { shipOrder[cong_code_(r.id)] = Number(r.j.order) || (100 + k); });
+  var RANK = ['thuyền trưởng', 'thuyền phó', 'máy trưởng', 'máy phó', 'thợ máy', 'thủy thủ', 'phục vụ'];
+  var rows = [];
+  cong_readJsonTable_(ns, 'ThuyenVien').forEach(function (r) {
+    var j = r.j, p = { crewId: r.id, shipCode: cong_code_(j.boatId), _raw: { employmentStatus: j.employmentStatus, terminationDate: j.terminationDate } };
+    if (scope.length && scope.indexOf(p.shipCode) < 0) return;
+    var months = [], moved = 0, edited = 0, any = false;
+    for (var k = 0; k < 12; k++) months.push({});
+    days.forEach(function (iso) {
+      var c = cong_attCode_(idx, iso, p, tz);
+      if (!c) return;
+      any = true;
+      var mo = months[Number(iso.slice(5, 7)) - 1];
+      mo[c.code] = (mo[c.code] || 0) + 1;
+      if (c.src === 'sua') edited++;
+      if (c.boat && c.boat !== p.shipCode) moved++;
+    });
+    var working = (j.employmentStatus || 'working') === 'working';
+    if (!working && !any) return;
+    rows.push({ crewId: r.id, fullName: j.name || r.label, shipCode: p.shipCode, position: j.primaryRole || '', order: Number(j.order) || 999,
+      months: months, movedDays: moved, editedDays: edited });
+  });
+  rows.sort(function (a, b) {
+    var sa = shipOrder[a.shipCode] || 999, sb = shipOrder[b.shipCode] || 999;
+    if (sa !== sb) return sa - sb;
+    var ra = RANK.indexOf(String(a.position).toLowerCase()), rb = RANK.indexOf(String(b.position).toLowerCase());
+    ra = ra < 0 ? 99 : ra; rb = rb < 0 ? 99 : rb;
+    return ra - rb || a.order - b.order || String(a.fullName).localeCompare(String(b.fullName), 'vi');
+  });
+  rows.forEach(function (r) { delete r.order; });
+  var drafts = days.filter(function (iso) { return iso <= todayIso && !(idx.trips[iso] && idx.trips[iso].locked); }).length;
+  cong_log_(user.username, 'timesheet', year);
+  return { ok: true, year: year, today: todayIso, drafts: drafts, rows: rows, codeNames: CONG_CONFIG.codeNames, codeOrder: CONG_CONFIG.codeOrder };
 }
 
 /**

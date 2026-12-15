@@ -684,3 +684,19 @@ dialog::backdrop { background: rgba(29, 26, 34, .45); backdrop-filter: blur(2px)
 .ts-tabs { padding: 0; margin: -4px 0 14px; }
 .ts-tabs .tab { text-decoration: none; }
 @media (max-width: 640px) { .ts-tabs { padding: 0; } }
+
+/* Bảng công theo năm */
+.tsy-table td.tsy-m, .tsy-table th.tsy-m { min-width: 74px; padding: 4px; vertical-align: top; }
+.tsy-table th.tsy-m.today, .tsy-table td.tsy-m.today { background: var(--brand-50); }
+.tsy-go { border: 0; background: none; font: inherit; font-weight: 700; color: var(--text-2); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.tsy-go:hover { background: var(--line-2); color: var(--brand); }
+.tsy-cell { display: flex; flex-wrap: wrap; gap: 3px 6px; justify-content: center; }
+.tsy-cell span { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; }
+.tsy-cell em { font-style: normal; font-weight: 700; }
+.tsy-list { display: grid; gap: 6px; margin-top: 10px; }
+.tsy-list > div { display: flex; align-items: center; gap: 10px; padding-top: 6px; border-top: 1px dashed var(--line-2); }
+.tsy-list > div > b { min-width: 64px; font-size: 13px; }
+.tsy-list .tsy-cell { justify-content: flex-start; gap: 4px 10px; }
+.tsy-table .ts-total { min-width: 46px; }
+.tsy-table .tsy-last { border-right: 2px solid var(--line); }
+.tsy-table .ts-name a { color: var(--text); }
