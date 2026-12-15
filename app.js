@@ -771,8 +771,9 @@
     var toggles = [];
     if (can('docs') || can('crew')) toggles.push(['doc', 'Giấy tờ hết hạn', 'var(--brand)']);
     if (can('leave')) { toggles.push(['plan', 'Nghỉ dự kiến', '#e3a23b']); toggles.push(['actual', 'Nghỉ thực tế', 'var(--teal)']); }
-    var bar = '<div class="cal-bar"><div class="seg"><button type="button" data-cal="prev" aria-label="Tháng trước">' + icon('left') + '</button><button type="button" data-cal="today">Hôm nay</button><button type="button" data-cal="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
-      '<div class="cal-month">Tháng ' + (m + 1) + ', ' + y + '</div>' +
+    var nowD = new Date(), isNow = nowD.getFullYear() === y && nowD.getMonth() === m;
+    var bar = '<div class="cal-bar"><div class="seg period-nav"><button type="button" data-cal="prev" aria-label="Tháng trước">' + icon('left') + '</button><span class="period">Tháng ' + (m + 1) + '/' + y + '</span><button type="button" data-cal="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
+      '<div class="cal-month">' + (isNow ? '' : '<button type="button" class="btn sm" data-cal="today">Về tháng này</button>') + '</div>' +
       '<select data-calship>' + shipOptions().map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === prefs.calShip ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select>' +
       '<div class="cal-toggles">' + toggles.map(function (t) {
         return '<button type="button" class="chip-toggle' + (prefs.cal[t[0]] ? ' on' : '') + '" data-caltoggle="' + t[0] + '" aria-pressed="' + !!prefs.cal[t[0]] + '"><i style="background:' + t[2] + '"></i>' + t[1] + '</button>';
@@ -857,9 +858,9 @@
     var ships = state.ships.filter(function (s) { return s.inNhanSu; });
     var head = pageHead('Bảng công', 'Đọc trực tiếp từ hệ thống nhân sự, tính như bảng công gốc: Sửa công > Báo nghỉ đã duyệt > ngày đã chốt.',
       '', '<button type="button" class="btn primary" data-ts="export"' + (d && d.month === m && !ts.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>');
-    var bar = '<div class="ts-bar"><div class="seg"><button type="button" data-ts="prev" aria-label="Tháng trước">' + icon('left') + '</button>' +
-      '<button type="button" data-ts="now">Tháng này</button><button type="button" data-ts="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
-      '<div class="ts-month">' + label + '</div>' +
+    var bar = '<div class="ts-bar"><div class="seg period-nav"><button type="button" data-ts="prev" aria-label="Tháng trước">' + icon('left') + '</button>' +
+      '<span class="period">' + label + '</span><button type="button" data-ts="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
+      '<div class="ts-month">' + (m === tsMonthNow() ? '' : '<button type="button" class="btn sm" data-ts="now">Về tháng này</button>') + '</div>' +
       '<select data-ts-ship><option value="">Tất cả tàu</option>' + ships.map(function (s) { return '<option value="' + esc(s.shipCode) + '"' + (s.shipCode === ts.ship ? ' selected' : '') + '>' + esc(s.shipCode + (s.shipName && s.shipName !== s.shipCode ? ' · ' + s.shipName : '')) + '</option>'; }).join('') + '</select>' +
       '<input class="input" type="search" data-ts-q placeholder="Tìm tên thuyền viên…" value="' + esc(ts.q) + '"></div>';
     if (ts.loading || !d || d.month !== m) {
@@ -1017,8 +1018,8 @@
       '</div></div><div class="tsp-actions">' + (can('crew') && c.crewId ? '<a class="btn" href="#/thuyen-vien/' + encodeURIComponent(crewId) + '">Hồ sơ</a>' : '') +
       '<button type="button" class="btn primary" data-tsp="export"' + (d && !t.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button></div></div></section>';
     var bar = '<div class="ts-bar"><div class="seg"><button type="button" data-tsp="mode-month" class="' + (t.mode === 'month' ? 'on' : '') + '">Tháng</button><button type="button" data-tsp="mode-year" class="' + (t.mode === 'year' ? 'on' : '') + '">Năm</button></div>' +
-      '<div class="seg"><button type="button" data-tsp="prev" aria-label="Trước">' + icon('left') + '</button><button type="button" data-tsp="now">' + (t.mode === 'year' ? 'Năm nay' : 'Tháng này') + '</button><button type="button" data-tsp="next" aria-label="Sau">' + icon('right') + '</button></div>' +
-      '<div class="ts-month">' + label + '</div></div>';
+      '<div class="seg period-nav"><button type="button" data-tsp="prev" aria-label="Trước">' + icon('left') + '</button><span class="period">' + label + '</span><button type="button" data-tsp="next" aria-label="Sau">' + icon('right') + '</button></div>' +
+      '<div class="ts-month">' + ((t.mode === 'year' ? t.year === tsMonthNow().slice(0, 4) : t.month === tsMonthNow()) ? '' : '<button type="button" class="btn sm" data-tsp="now">' + (t.mode === 'year' ? 'Về năm nay' : 'Về tháng này') + '</button>') + '</div></div>';
     if (!d) return head + '<section class="panel">' + bar + (t.error ? '<div class="empty err-text">' + esc(t.error) + '</div>' : '<div class="empty">Đang đọc công ' + label.toLowerCase() + '…</div>') + '</section>';
     var names = Object.assign({}, TS_NAMES, d.codeNames || {}), order = d.codeOrder || TS_ORDER;
     var tally = tspTally(d.codes, d.from, d.to), total = Object.keys(tally).reduce(function (a, k) { return a + tally[k]; }, 0);
@@ -1081,11 +1082,59 @@
           }).join('') + '</div></div>';
       }).join('') + '</div>';
     }
+    var cmp = tspCompare(d, t);
     var legend = '<div class="ts-legend"><span><i class="lg-plan"></i>Ngày có trong lịch nghỉ dự kiến</span><span><i class="lg-ed"></i>Đã sửa công</span></div>';
     return head + '<section class="panel mb">' + bar + '<div class="panel-body">' + sumHtml + '</div></section>' +
       panel('Bảng công chi tiết · ' + label, detail + legend, { flush: true, cls: 'mb' }) +
+      panel('So sánh nghỉ thực tế và nghỉ đăng ký · ' + label, cmp.html, { flush: true, cls: 'mb' }) +
       panel('Lịch nghỉ dự kiến · ' + label, plan, { flush: true });
   };
+  // Nghỉ thực tế = ngày có mã nghỉ trên bảng công; nghỉ đăng ký = ngày trong Lịch nghỉ dự kiến (trừ bản chưa gửi).
+  var LEAVE_CODES = ['P', 'PN', 'Ô', 'RO', 'RC', 'TS', 'BU', 'KP'];
+  function tspCompareData(d) {
+    var plan = {}; d.planned.forEach(function (x) { if (x.status !== 'draft') plan[x.date] = x; });
+    var actual = {}; Object.keys(d.codes).forEach(function (iso) { if (iso >= d.from && iso <= d.to && LEAVE_CODES.indexOf(d.codes[iso]) >= 0) actual[iso] = d.codes[iso]; });
+    var match = [], planOnly = [], actualOnly = [];
+    Object.keys(plan).forEach(function (iso) { if (actual[iso]) match.push(iso); else planOnly.push(iso); });
+    Object.keys(actual).forEach(function (iso) { if (!plan[iso]) actualOnly.push(iso); });
+    [match, planOnly, actualOnly].forEach(function (a) { a.sort(); });
+    return { plan: plan, actual: actual, match: match, planOnly: planOnly, actualOnly: actualOnly };
+  }
+  function tspCompare(d, t) {
+    var c = tspCompareData(d), names = Object.assign({}, TS_NAMES, d.codeNames || {}), today = d.today || isoOf(new Date());
+    var nPlan = Object.keys(c.plan).length, nAct = Object.keys(c.actual).length, diff = c.planOnly.length + c.actualOnly.length;
+    var future = c.planOnly.filter(function (iso) { return iso > today; }).length;
+    var kpis = '<div class="tsp-kpis cmp">' +
+      '<div class="tsp-kpi"><b>' + nPlan + '</b><span>Ngày nghỉ đăng ký</span><small>Lịch nghỉ dự kiến (đã gửi / đã duyệt)</small></div>' +
+      '<div class="tsp-kpi"><b>' + nAct + '</b><span>Ngày nghỉ thực tế</span><small>Mã ' + LEAVE_CODES.join(', ') + '</small></div>' +
+      '<div class="tsp-kpi g-leave"><b>' + c.match.length + '</b><span>Khớp nhau</span><small>Đăng ký và nghỉ thật</small></div>' +
+      '<div class="tsp-kpi ' + (diff ? 'g-bad' : 'g-leave') + '"><b>' + diff + '</b><span>Ngày lệch nhau</span><small>' + c.planOnly.length + ' đăng ký nhưng không nghỉ · ' + c.actualOnly.length + ' nghỉ ngoài đăng ký</small></div></div>' +
+      (future ? '<div class="sub" style="margin-top:8px">Trong ' + c.planOnly.length + ' ngày đăng ký nhưng không nghỉ có ' + future + ' ngày chưa tới.</div>' : '');
+    function chips(list, withCode) {
+      if (!list.length) return '<span class="sub">Không có</span>';
+      return list.map(function (iso) {
+        var code = d.codes[iso];
+        return '<span class="tsp-day' + (iso > today ? ' future' : '') + '" title="' + esc(fmtDate(iso) + (code ? ' · thực tế: ' + (names[code] || code) : ' · chưa có công')) + '"><b>' + Number(iso.slice(8)) + '/' + Number(iso.slice(5, 7)) + '</b>' + (withCode !== false ? (code ? tsCode(code) : '<i>' + (iso > today ? 'chưa tới' : '—') + '</i>') : '') + '</span>';
+      }).join('');
+    }
+    var lists = '<div class="cmp-lists">' +
+      '<div class="cmp-row"><div class="cmp-h"><b>Đăng ký nghỉ nhưng thực tế không nghỉ</b><span class="badge ' + (c.planOnly.length ? 'warn' : 'muted') + '">' + c.planOnly.length + ' ngày</span></div><div class="tsp-days">' + chips(c.planOnly) + '</div></div>' +
+      '<div class="cmp-row"><div class="cmp-h"><b>Nghỉ thực tế nhưng không đăng ký</b><span class="badge ' + (c.actualOnly.length ? 'danger' : 'muted') + '">' + c.actualOnly.length + ' ngày</span></div><div class="tsp-days">' + chips(c.actualOnly) + '</div></div>' +
+      '<div class="cmp-row"><div class="cmp-h"><b>Khớp: đăng ký và nghỉ thật</b><span class="badge ' + (c.match.length ? 'ok' : 'muted') + '">' + c.match.length + ' ngày</span></div><div class="tsp-days">' + chips(c.match) + '</div></div></div>';
+    var byMonth = '';
+    if (t.mode === 'year') {
+      var rows = [];
+      for (var mm = 1; mm <= 12; mm++) {
+        var m = d.from.slice(0, 4) + '-' + ('0' + mm).slice(-2), f = function (a) { return a.filter(function (iso) { return iso.slice(0, 7) === m; }).length; };
+        var p = Object.keys(c.plan).filter(function (iso) { return iso.slice(0, 7) === m; }).length, a = Object.keys(c.actual).filter(function (iso) { return iso.slice(0, 7) === m; }).length;
+        var po = f(c.planOnly), ao = f(c.actualOnly);
+        rows.push({ cells: ['<button type="button" class="link-btn" data-tsp-month="' + m + '">Tháng ' + mm + '</button>', { html: p, cls: 'num' }, { html: a, cls: 'num' }, { html: f(c.match), cls: 'num' }, { html: po || '', cls: 'num' }, { html: ao || '', cls: 'num' },
+          { html: po + ao ? '<span class="badge danger">' + (po + ao) + '</span>' : '<span class="badge ok">0</span>', cls: 'num' }] });
+      }
+      byMonth = '<div class="cmp-table">' + table(['Tháng', { label: 'Đăng ký', cls: 'num' }, { label: 'Thực tế', cls: 'num' }, { label: 'Khớp', cls: 'num' }, { label: 'ĐK không nghỉ', cls: 'num' }, { label: 'Nghỉ ngoài ĐK', cls: 'num' }, { label: 'Lệch', cls: 'num' }], rows) + '</div>';
+    }
+    return { data: c, html: '<div class="panel-body">' + kpis + '</div>' + byMonth + lists };
+  }
   function exportPersonSheet() {
     var t = state.tsp, d = t.data; if (!d) return;
     var names = Object.assign({}, TS_NAMES, d.codeNames || {}), order = d.codeOrder || TS_ORDER;
@@ -1108,7 +1157,14 @@
       return [fmtDate(x.date), WD_SHORT[new Date(x.date + 'T00:00:00').getDay()], PLAN_VI[x.status] || x.status, d.codes[x.date] ? d.codes[x.date] + ' – ' + (names[d.codes[x.date]] || '') : ''];
     })), widths: [14, 8, 18, 34] };
     var fname = String(d.fullName || d.crewId).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '_');
-    XLSX_LITE.download(XLSX_LITE.workbook([s1, s2, s3]), 'Bang_cong_' + fname + '_' + (t.mode === 'year' ? y : d.from.slice(0, 7).replace('-', '_')) + '.xlsx');
+    var c = tspCompareData(d), allDays = Object.keys(c.plan).concat(Object.keys(c.actual).filter(function (iso) { return !c.plan[iso]; })).sort();
+    var s4 = { name: 'So sánh nghỉ', rows: [['Ngày nghỉ đăng ký', Object.keys(c.plan).length], ['Ngày nghỉ thực tế', Object.keys(c.actual).length], ['Khớp', c.match.length],
+      ['Đăng ký nhưng không nghỉ', c.planOnly.length], ['Nghỉ ngoài đăng ký', c.actualOnly.length], ['Tổng ngày lệch', c.planOnly.length + c.actualOnly.length], [],
+      ['Ngày', 'Đăng ký', 'Công thực tế', 'Kết quả']].concat(allDays.map(function (iso) {
+        var code = d.codes[iso], res = c.plan[iso] && c.actual[iso] ? 'Khớp' : c.plan[iso] ? 'Đăng ký nhưng không nghỉ' : 'Nghỉ ngoài đăng ký';
+        return [fmtDate(iso), c.plan[iso] ? (PLAN_VI[c.plan[iso].status] || c.plan[iso].status) : '', code ? code + ' – ' + (names[code] || '') : '', res];
+      })), widths: [26, 14, 34, 26], styles: function (r) { return r === 7 ? 1 : 0; } };
+    XLSX_LITE.download(XLSX_LITE.workbook([s1, s2, s4, s3]), 'Bang_cong_' + fname + '_' + (t.mode === 'year' ? y : d.from.slice(0, 7).replace('-', '_')) + '.xlsx');
   }
   document.getElementById('view').addEventListener('click', function (e) {
     var mb = e.target.closest('[data-tsp-month]');
