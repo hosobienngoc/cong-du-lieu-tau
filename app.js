@@ -851,13 +851,19 @@
     });
   }
   function tsCode(c) { return c ? '<b class="tc g-' + (TS_GROUP[c] || 'idle') + '">' + esc(c) + '</b>' : ''; }
+  // Hai thẻ trong trang Bảng công: Chấm công và Vị trí chức vụ.
+  function tsTabs(active) {
+    var t = [['cong', 'Chấm công', '#/bang-cong', can('leave')], ['vi-tri', 'Vị trí chức vụ', '#/bang-cong/vi-tri', can('trips')]].filter(function (x) { return x[3]; });
+    if (t.length < 2) return '';
+    return '<nav class="tabs ts-tabs">' + t.map(function (x) { return '<a class="tab' + (x[0] === active ? ' active' : '') + '" href="' + x[2] + '">' + x[1] + '</a>'; }).join('') + '</nav>';
+  }
   pages.timesheet = function () {
     var ts = state.ts, d = ts.data;
     if (!ts.loading && (!d || d.month !== ts.month) && !ts.error) { loadTimesheet(); }
     var m = ts.month, label = 'Tháng ' + Number(m.slice(5, 7)) + '/' + m.slice(0, 4);
     var ships = state.ships.filter(function (s) { return s.inNhanSu; });
     var head = pageHead('Bảng công', 'Đọc trực tiếp từ hệ thống nhân sự, tính như bảng công gốc: Sửa công > Báo nghỉ đã duyệt > ngày đã chốt.',
-      '', '<button type="button" class="btn primary" data-ts="export"' + (d && d.month === m && !ts.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>');
+      '', '<button type="button" class="btn primary" data-ts="export"' + (d && d.month === m && !ts.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>') + tsTabs('cong');
     var bar = '<div class="ts-bar"><div class="seg period-nav"><button type="button" data-ts="prev" aria-label="Tháng trước">' + icon('left') + '</button>' +
       '<span class="period">' + label + '</span><button type="button" data-ts="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
       '<div class="ts-month">' + (m === tsMonthNow() ? '' : '<button type="button" class="btn sm" data-ts="now">Về tháng này</button>') + '</div>' +
@@ -1015,7 +1021,7 @@
       '<section class="panel mb"><div class="profile-head"><span class="avatar lg">' + initials(name) + '</span><div style="flex:1;min-width:200px"><h1 class="page-title">' + esc(name) + '</h1><div class="page-sub">' +
       esc([(d && d.position) || c.position, c.department].filter(Boolean).join(' · ')) + ' · ' + shipLink((d && d.shipCode) || c.shipCode) + '</div><div class="ship-flags" style="margin-top:8px">' + (c.crewId ? statusBadge(c) : '') +
       (c.phone ? ' <span class="badge muted">' + esc(c.phone) + '</span>' : '') + (c.hireDate ? ' <span class="badge muted">Vào làm ' + fmtDate(c.hireDate) + '</span>' : '') +
-      '</div></div><div class="tsp-actions">' + (can('crew') && c.crewId ? '<a class="btn" href="#/thuyen-vien/' + encodeURIComponent(crewId) + '">Hồ sơ</a>' : '') +
+      '</div></div><div class="tsp-actions">' + (can('crew') && c.crewId ? '<a class="btn" href="#/thuyen-vien/' + encodeURIComponent(crewId) + '">Hồ sơ</a>' : '') + (can('trips') ? '<a class="btn" href="#/bang-cong/vi-tri/' + encodeURIComponent(crewId) + '">Vị trí chức vụ</a>' : '') +
       '<button type="button" class="btn primary" data-tsp="export"' + (d && !t.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button></div></div></section>';
     var bar = '<div class="ts-bar"><div class="seg"><button type="button" data-tsp="mode-month" class="' + (t.mode === 'month' ? 'on' : '') + '">Tháng</button><button type="button" data-tsp="mode-year" class="' + (t.mode === 'year' ? 'on' : '') + '">Năm</button></div>' +
       '<div class="seg period-nav"><button type="button" data-tsp="prev" aria-label="Trước">' + icon('left') + '</button><span class="period">' + label + '</span><button type="button" data-tsp="next" aria-label="Sau">' + icon('right') + '</button></div>' +
@@ -1254,8 +1260,8 @@
     rsLoad('');
     var b = rsBar(t);
     var ships = state.ships.filter(function (x) { return x.inNhanSu; });
-    var head = pageHead('Vị trí chức vụ', 'Chức danh thực tế từng ngày, lấy từ danh sách chạy tàu đã chốt. So với chức danh chính trong danh bạ.', '',
-      '<button type="button" class="btn primary" data-rs="export"' + (d ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>');
+    var head = pageHead('Bảng công', 'Vị trí chức vụ: chức danh thực tế từng ngày, lấy từ danh sách chạy tàu đã chốt, so với chức danh chính trong danh bạ.', '',
+      '<button type="button" class="btn primary" data-rs="export"' + (d ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>') + tsTabs('vi-tri');
     var bar = '<div class="ts-bar">' + b.html +
       '<select data-rs-ship><option value="">Tất cả tàu</option>' + ships.map(function (x) { return '<option value="' + esc(x.shipCode) + '"' + (x.shipCode === t.ship ? ' selected' : '') + '>' + esc(x.shipCode + (x.shipName && x.shipName !== x.shipCode ? ' · ' + x.shipName : '')) + '</option>'; }).join('') + '</select>' +
       '<input class="input" type="search" data-rs-q placeholder="Tìm tên…" value="' + esc(t.q) + '"></div>';
@@ -1266,7 +1272,7 @@
     var totals = { other: 0, moved: 0, people: 0 };
     var trows = rows.map(function (r) {
       var sm = rsSummary(r); if (sm.other) totals.people++; totals.other += sm.other; totals.moved += sm.moved;
-      return { href: '#/vi-tri/' + encodeURIComponent(r.crewId), cells: ['<b>' + esc(r.fullName) + '</b><div class="sub">' + esc(r.primaryRole || 'Chưa ghi chức danh') + (r.concurrentRoles && r.concurrentRoles.length ? ' · kiêm ' + esc(r.concurrentRoles.join(', ')) : '') + '</div>', esc(r.shipCode || '—')]
+      return { href: '#/bang-cong/vi-tri/' + encodeURIComponent(r.crewId), cells: ['<b>' + esc(r.fullName) + '</b><div class="sub">' + esc(r.primaryRole || 'Chưa ghi chức danh') + (r.concurrentRoles && r.concurrentRoles.length ? ' · kiêm ' + esc(r.concurrentRoles.join(', ')) : '') + '</div>', esc(r.shipCode || '—')]
         .concat(usedRoles.map(function (k) { var v = sm.by[k] || 0; return { html: v ? '<span class="rc-n">' + roleChip(k) + v + '</span>' : '', v: v, cls: 'num' }; }))
         .concat([{ html: '<b>' + sm.total + '</b>', v: sm.total, cls: 'num' }, { html: sm.other ? '<span class="badge warn">' + sm.other + '</span>' : '', v: sm.other, cls: 'num' }, { html: sm.moved ? '<span class="badge info">' + sm.moved + '</span>' : '', v: sm.moved, cls: 'num' }]) };
     });
@@ -1284,10 +1290,10 @@
     var t = state.rs, key = rsKey(crewId), d = t.cache[key], c = state.crewMap[crewId] || {};
     rsLoad(crewId);
     var b = rsBar(t), r = d && d.rows[0], name = (r && r.fullName) || c.fullName || crewId;
-    var head = '<div class="crumbs"><a href="#/vi-tri">Vị trí chức vụ</a> / ' + esc(name) + '</div>' +
+    var head = '<div class="crumbs"><a href="#/bang-cong">Bảng công</a> / <a href="#/bang-cong/vi-tri">Vị trí chức vụ</a> / ' + esc(name) + '</div>' +
       '<section class="panel mb"><div class="profile-head"><span class="avatar lg">' + initials(name) + '</span><div style="flex:1;min-width:200px"><h1 class="page-title">' + esc(name) + '</h1><div class="page-sub">Chức danh chính: <b>' +
       esc((r && r.primaryRole) || c.position || 'Chưa ghi') + '</b>' + (r && r.concurrentRoles && r.concurrentRoles.length ? ' · Kiêm nhiệm: ' + esc(r.concurrentRoles.join(', ')) : '') + ' · ' + shipLink((r && r.shipCode) || c.shipCode) + '</div></div>' +
-      '<div class="tsp-actions">' + (can('leave') ? '<a class="btn" href="#/bang-cong/' + encodeURIComponent(crewId) + '">Bảng công</a>' : '') +
+      '<div class="tsp-actions">' + (can('leave') ? '<a class="btn" href="#/bang-cong/' + encodeURIComponent(crewId) + '">Chấm công</a>' : '') +
       '<button type="button" class="btn primary" data-rs="export-person" data-id="' + esc(crewId) + '"' + (r ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button></div></div></section>';
     var bar = '<section class="panel mb"><div class="ts-bar">' + b.html + '</div>';
     if (!d) return head + bar + (t.error[key] ? '<div class="empty err-text">' + esc(t.error[key]) + '</div>' : '<div class="empty">Đang đọc…</div>') + '</section>';
@@ -1587,8 +1593,7 @@
     { path: 'thuyen-vien', label: 'Thuyền viên', ico: 'users', show: function () { return can('crew'); } },
     { path: 'giay-to', label: 'Hồ sơ giấy tờ', ico: 'file', show: function () { return can('docs'); } },
     { path: 'chuyen-hom-nay', label: 'Chuyến hôm nay', ico: 'anchor', show: function () { return can('trips'); } },
-    { path: 'bang-cong', label: 'Bảng công', ico: 'table', show: function () { return can('leave'); } },
-    { path: 'vi-tri', label: 'Vị trí chức vụ', ico: 'users', show: function () { return can('trips'); } },
+    { path: 'bang-cong', label: 'Bảng công', ico: 'table', show: function () { return can('leave') || can('trips'); } },
     { group: 'Theo dõi' },
     { path: 'canh-bao', label: 'Hạn & cảnh báo', ico: 'bell', show: function () { return can('docs') || can('crew'); }, badge: function () { return allDeadlines().filter(function (x) { return x.state === 'overdue'; }).length; } },
     { path: 'kiem-tra', label: 'Chất lượng dữ liệu', ico: 'shield', show: function () { return can('docs') && can('crew') && fullInfo(); } },
@@ -1600,7 +1605,15 @@
     var h = (location.hash || '').replace(/^#\/?/, '');
     var parts = h.split('/');
     var p = decodeURIComponent(parts[0] || 'dashboard'), arg = decodeURIComponent(parts.slice(1).join('/'));
-    var page = p === 'tau' ? (arg ? 'ship' : 'ships') : p === 'thuyen-vien' ? (arg ? 'person' : 'crew') : p === 'bang-cong' && arg ? 'tsPerson' : p === 'vi-tri' ? (arg ? 'rolePerson' : 'roles') : ROUTES[p];
+    // Vị trí chức vụ nằm trong Bảng công: #/bang-cong/vi-tri[/id]; đường dẫn cũ #/vi-tri vẫn mở được.
+    if (p === 'vi-tri') { p = 'bang-cong'; arg = 'vi-tri' + (arg ? '/' + arg : ''); }
+    if (p === 'bang-cong' && !arg && !can('leave')) arg = 'vi-tri';
+    var page = p === 'tau' ? (arg ? 'ship' : 'ships') : p === 'thuyen-vien' ? (arg ? 'person' : 'crew') : ROUTES[p];
+    if (p === 'bang-cong') {
+      if (arg === 'vi-tri' || arg.indexOf('vi-tri/') === 0) { page = arg === 'vi-tri' ? 'roles' : 'rolePerson'; arg = arg.slice(7); if (!can('trips')) page = ''; }
+      else if (!can('leave')) page = '';
+      else if (arg) page = 'tsPerson';
+    }
     var item = MENU.filter(function (m) { return m.path === p; })[0];
     if (!page || (item && item.show && !item.show())) return { section: 'dashboard', page: 'dashboard', arg: '' };
     return { section: p, page: page, arg: arg };
