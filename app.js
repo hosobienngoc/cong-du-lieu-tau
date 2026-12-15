@@ -514,7 +514,7 @@
           return { href: '#/thuyen-vien/' + encodeURIComponent(x.crewId), cells: [personCell(c, x.crewId), esc(x.role || (c && c.position)), c && c.shipCode && c.shipCode !== code ? shipLink(c.shipCode) : '<span class="muted">Cùng tàu</span>'] };
         })) : '<div class="empty">Tàu không chạy chuyến hôm nay.</div>';
     }
-    var tabs = '<div class="tabs">' + [['docs', 'Hồ sơ giấy tờ (' + docs.length + ')', can('docs')], ['crew', 'Thuyền viên (' + crew.length + ')', can('crew')], ['trip', 'Chuyến hôm nay', can('trips')]].filter(function (t) { return t[2]; }).map(function (t) {
+    var tabs = '<div class="tabs">' + [['docs', '<span class="t-long">Hồ sơ giấy tờ</span><span class="t-short">Giấy tờ</span> <span class="t-n">' + docs.length + '</span>', can('docs')], ['crew', 'Thuyền viên <span class="t-n">' + crew.length + '</span>', can('crew')], ['trip', '<span class="t-long">Chuyến hôm nay</span><span class="t-short">Chuyến</span>', can('trips')]].filter(function (t) { return t[2]; }).map(function (t) {
       return '<button type="button" class="tab' + (tab === t[0] ? ' active' : '') + '" data-tab="ship" data-val="' + t[0] + '">' + t[1] + '</button>';
     }).join('') + '</div>';
     h += '<div class="grid cols-1-2">' + panel('Thông tin tàu', info) + '<section class="panel">' + tabs + body + '</section></div>';
