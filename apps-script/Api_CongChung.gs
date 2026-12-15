@@ -91,6 +91,10 @@ function doPost(e) {
       if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
       return cong_json_(cong_filterFor_(cong_getFull_(!!req.nocache && ROLES[user.role].users), user));
     }
+    if (a === 'roleStats') {
+      if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
+      return cong_json_(cong_roleStats_(user, req));
+    }
     if (a === 'personSheet') {
       if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
       return cong_json_(cong_personSheet_(user, req));
@@ -469,6 +473,61 @@ function cong_personSheet_(user, req) {
   return { ok: true, crewId: crewId, fullName: j.name || rec.label, shipCode: p.shipCode, position: j.primaryRole || '', employmentStatus: j.employmentStatus || 'working',
     from: from, to: to, month: month, year: from.slice(0, 4), today: todayIso, codes: codes, edited: edited, moved: moved, drafts: drafts, planned: planned,
     codeNames: CONG_CONFIG.codeNames, codeOrder: CONG_CONFIG.codeOrder };
+}
+
+/**
+ * VỊ TRÍ CHỨC VỤ: chức danh thực tế từng ngày, lấy từ danh sách chạy tàu ĐÃ CHỐT (ChuyenNgay, chỉ các tàu được chọn chạy).
+ * req: month (yyyy-MM) hoặc year (yyyy); crewId (tùy chọn) để lấy 1 người.
+ * Trả: rows [{crewId, fullName, shipCode, primaryRole, concurrentRoles, employmentStatus, days: {iso: [chức danh, tàu]}}], drafts (ngày chưa chốt).
+ */
+function cong_roleStats_(user, req) {
+  var role = ROLES[user.role];
+  if (!role || !role.trips) return { ok: false, error: 'Bạn không có quyền xem vị trí chức vụ.' };
+  var month = String(req.month || ''), year = String(req.year || ''), from, to;
+  if (/^\d{4}-\d{2}$/.test(month)) {
+    var n = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+    from = month + '-01'; to = month + '-' + ('0' + n).slice(-2);
+  } else if (/^\d{4}$/.test(year)) { from = year + '-01-01'; to = year + '-12-31'; month = ''; }
+  else return { ok: false, error: 'Khoảng thời gian không hợp lệ.' };
+  var tz = Session.getScriptTimeZone();
+  var todayIso = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var ns = SpreadsheetApp.openById(CONG_CONFIG.nhanSuSpreadsheetId);
+  var scope = cong_shipsList_(user.ships);
+  if (role.needShips && !scope.length) scope = ['__NONE__'];
+  var only = String(req.crewId || '').trim();
+  var people = {}, order = [];
+  cong_readJsonTable_(ns, 'ThuyenVien').forEach(function (r) {
+    var j = r.j, sc = cong_code_(j.boatId);
+    if (only && r.id !== only) return;
+    people[r.id] = { crewId: r.id, fullName: j.name || r.label, shipCode: sc, primaryRole: j.primaryRole || '',
+      concurrentRoles: Array.isArray(j.concurrentRoles) ? j.concurrentRoles : [], employmentStatus: j.employmentStatus || 'working', days: {}, _in: !scope.length || scope.indexOf(sc) >= 0 };
+    order.push(r.id);
+  });
+  var locked = {};
+  cong_readJsonTable_(ns, 'ChuyenNgay').forEach(function (r) {
+    var iso = cong_iso_(r.j.date || r.id, tz);
+    if (!iso || iso < from || iso > to || !r.j.locked) return;
+    locked[iso] = 1;
+    (r.j.selected || []).forEach(function (b) {
+      var boat = cong_code_(b);
+      ((r.j.boats || {})[b] || { crew: [] }).crew.forEach(function (c) {
+        var p = people[c.id]; if (!p) return;
+        // Tài khoản giới hạn tàu: thấy người của tàu mình, và người tàu khác khi được điều động sang tàu mình.
+        if (scope.length && scope.indexOf(boat) < 0 && !p._in) return;
+        p.days[iso] = [String(c.role || p.primaryRole || ''), boat];
+      });
+    });
+  });
+  var drafts = [];
+  for (var d = from; d <= to && d <= todayIso; d = cong_shiftIso_(d, 1, tz)) if (!locked[d]) drafts.push(d);
+  var rows = order.map(function (id) { return people[id]; }).filter(function (p) {
+    var has = Object.keys(p.days).length > 0;
+    if (scope.length && !p._in && !has) return false;
+    return has || (p.employmentStatus === 'working' && p._in);
+  });
+  rows.forEach(function (p) { delete p._in; });
+  if (only && !rows.length) return { ok: false, error: 'Không tìm thấy thuyền viên hoặc bạn không có quyền xem người này.' };
+  return { ok: true, from: from, to: to, month: month, year: from.slice(0, 4), today: todayIso, drafts: drafts.length, rows: rows };
 }
 
 /** Cột deleted: trống / 0 / false / không = còn; còn lại (TRUE, 1, ngày giờ xóa...) = đã xóa. */

@@ -48,6 +48,7 @@ Giao diện theo nhận diện Bien Ngoc Cruises (logo trong `assets/`, màu đ�
 | Hồ sơ giấy tờ | Bảng phủ loại giấy tờ × tàu (thiếu / quá hạn / sắp hết) và danh sách hồ sơ có lọc |
 | Lịch tháng | Giấy tờ hết hạn, lịch nghỉ dự kiến và thực tế, bật/tắt theo nhu cầu |
 | Bảng công | Bảng công tháng đọc từ hệ thống nhân sự (mã NĐ, X, P, PN, RO…), tổng theo mã, lọc theo tàu, xuất Excel (.xlsx: Tổng hợp, từng tàu, Ký hiệu). Bấm tên một người để xem chi tiết theo tháng hoặc năm: tổng công theo nhóm, bảng công chi tiết, lịch nghỉ dự kiến (so với công thực tế), xuất Excel riêng |
+| Vị trí chức vụ | Chức vụ thực tế từng ngày của mỗi người, lấy từ danh sách chuyến đã chốt (chỉ tàu được chọn chạy). Xem theo tháng hoặc năm, lọc theo tàu, tìm tên; đếm số ngày theo từng chức vụ, ngày làm khác chức danh chính, ngày ở tàu khác. Bấm tên để xem các giai đoạn giữ chức vụ (từ ngày – đến ngày), lịch theo ngày, xuất Excel |
 | Chuyến hôm nay | Phân công thuyền viên từng tàu |
 | Tài khoản & phân quyền | (Quản trị) thêm, sửa vai trò, khóa, đặt lại mật khẩu |
 | Hạn & cảnh báo | Giấy tờ, chứng chỉ, hợp đồng quá hạn hoặc sắp hết hạn |

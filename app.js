@@ -1179,6 +1179,200 @@
     t.error = ''; render();
   });
 
+
+  // =====================================================================
+  //  VỊ TRÍ CHỨC VỤ (chức danh thực tế từng ngày trên danh sách chạy tàu đã chốt)
+  // =====================================================================
+  var ROLE_LIST = ['Thuyền trưởng', 'Thuyền phó', 'Máy trưởng', 'Máy phó', 'Thủy thủ', 'Thợ máy', 'Phục vụ'];
+  var ROLE_SHORT = { 'thuyền trưởng': 'TT', 'thuyền phó': 'TP', 'máy trưởng': 'MT', 'máy phó': 'MP', 'thủy thủ': 'TTh', 'thuỷ thủ': 'TTh', 'thợ máy': 'TM', 'phục vụ': 'PV', 'bếp trưởng': 'BT', 'bếp phó': 'BP', 'bar trưởng': 'BaT', 'bar phó': 'BaP' };
+  var ROLE_TONE = { TT: 'r1', TP: 'r2', MT: 'r3', MP: 'r4', TTh: 'r5', TM: 'r6', PV: 'r7' };
+  function roleKey(r) { return String(r || '').trim().toLowerCase(); }
+  function roleShort(r) { var k = roleKey(r); return ROLE_SHORT[k] || (r ? String(r).split(/\s+/).map(function (w) { return w.charAt(0).toUpperCase(); }).join('').slice(0, 3) : '?'); }
+  function roleLabel(r) { var k = roleKey(r); for (var i = 0; i < ROLE_LIST.length; i++) if (roleKey(ROLE_LIST[i]) === k) return ROLE_LIST[i]; return r || 'Không ghi chức danh'; }
+  function roleChip(r, boat, home) { var sh = roleShort(r); return '<b class="rc ' + (ROLE_TONE[sh] || 'r0') + '" title="' + esc(roleLabel(r) + (boat ? ' · tàu ' + boat : '')) + '">' + esc(sh) + (boat && home && boat !== home ? '<sup>' + esc(boat) + '</sup>' : '') + '</b>'; }
+  function sameRole(a, b) { return roleKey(a) === roleKey(b); }
+  state.rs = { mode: 'month', month: tsMonthNow(), year: tsMonthNow().slice(0, 4), ship: '', q: '', cache: {}, loading: {}, error: {} };
+  function rsKey(crewId) { var t = state.rs; return (crewId || '*') + '|' + (t.mode === 'year' ? t.year : t.month); }
+  function rsDemo(crewId) {
+    var t = state.rs, y = t.mode === 'year' ? t.year : t.month.slice(0, 4), months = t.mode === 'year' ? [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] : [Number(t.month.slice(5, 7))];
+    var rows = state.crew.filter(isActive).map(function (c, ci) { return [c, ci]; }).filter(function (x) { return !crewId || x[0].crewId === crewId; }).map(function (x) {
+      var c = x[0], ci = x[1];
+      var days = {};
+      months.forEach(function (mm) {
+        var m = y + '-' + ('0' + mm).slice(-2), d = tsDemo(m), r = (d.rows || []).filter(function (x) { return x.crewId === c.crewId; })[0];
+        if (r) r.codes.forEach(function (code, k) {
+          if (code !== 'NĐ' && code !== 'HD') return;
+          var role = c.position, boat = c.shipCode;
+          if (ci === 3 && (k % 9 === 0)) role = 'Thợ máy';
+          if (ci === 1 && mm % 4 === 0 && k < 6) { role = 'Thuyền trưởng'; boat = 'TB'; }
+          days[m + '-' + ('0' + (k + 1)).slice(-2)] = [role, boat];
+        });
+      });
+      return { crewId: c.crewId, fullName: c.fullName, shipCode: c.shipCode, primaryRole: c.position, concurrentRoles: c.concurrentRoles || [], employmentStatus: 'working', days: days };
+    });
+    var from = t.mode === 'year' ? y + '-01-01' : t.month + '-01';
+    return { ok: true, from: from, to: t.mode === 'year' ? y + '-12-31' : t.month + '-31', month: t.mode === 'month' ? t.month : '', year: y, today: isoOf(new Date()), drafts: 0, rows: rows };
+  }
+  function rsLoad(crewId) {
+    var t = state.rs, key = rsKey(crewId);
+    if (t.cache[key] || t.loading[key] || t.error[key]) return;
+    t.loading[key] = true;
+    var req = t.mode === 'year' ? { year: t.year } : { month: t.month }; if (crewId) req.crewId = crewId;
+    (session.demo ? Promise.resolve(rsDemo(crewId)) : api('roleStats', req))
+      .then(function (r) { t.cache[key] = r; })
+      .catch(function (e) { if (e.code === 'AUTH') { logout(e.message); return; } t.error[key] = e.message; })
+      .then(function () { delete t.loading[key]; var pg = route().page; if (pg === 'roles' || pg === 'rolePerson') render(); });
+  }
+  function rsSummary(r) {
+    var by = {}, other = 0, moved = 0, total = 0;
+    Object.keys(r.days).forEach(function (iso) {
+      var x = r.days[iso], k = roleLabel(x[0]); by[k] = (by[k] || 0) + 1; total++;
+      if (r.primaryRole && !sameRole(x[0], r.primaryRole)) other++;
+      if (r.shipCode && x[1] && x[1] !== r.shipCode) moved++;
+    });
+    return { by: by, other: other, moved: moved, total: total };
+  }
+  // Giai đoạn: các ngày đi tàu liên tiếp cùng chức danh và cùng tàu (ngày nghỉ xen giữa không cắt giai đoạn).
+  function rsRuns(r) {
+    var runs = [], cur = null;
+    Object.keys(r.days).sort().forEach(function (iso) {
+      var x = r.days[iso];
+      if (cur && sameRole(cur.role, x[0]) && cur.boat === x[1]) { cur.to = iso; cur.n++; }
+      else { cur = { role: roleLabel(x[0]), boat: x[1], from: iso, to: iso, n: 1 }; runs.push(cur); }
+    });
+    return runs;
+  }
+  function rsBar(t, kind) {
+    var label = t.mode === 'year' ? 'Năm ' + t.year : 'Tháng ' + Number(t.month.slice(5, 7)) + '/' + t.month.slice(0, 4);
+    var isNow = t.mode === 'year' ? t.year === tsMonthNow().slice(0, 4) : t.month === tsMonthNow();
+    return { label: label, html: '<div class="seg"><button type="button" data-rs="mode-month" class="' + (t.mode === 'month' ? 'on' : '') + '">Tháng</button><button type="button" data-rs="mode-year" class="' + (t.mode === 'year' ? 'on' : '') + '">Năm</button></div>' +
+      '<div class="seg period-nav"><button type="button" data-rs="prev" aria-label="Trước">' + icon('left') + '</button><span class="period">' + label + '</span><button type="button" data-rs="next" aria-label="Sau">' + icon('right') + '</button></div>' +
+      '<div class="ts-month">' + (isNow ? '' : '<button type="button" class="btn sm" data-rs="now">' + (t.mode === 'year' ? 'Về năm nay' : 'Về tháng này') + '</button>') + '</div>' };
+  }
+  pages.roles = function () {
+    var t = state.rs, key = rsKey(''), d = t.cache[key];
+    rsLoad('');
+    var b = rsBar(t);
+    var ships = state.ships.filter(function (x) { return x.inNhanSu; });
+    var head = pageHead('Vị trí chức vụ', 'Chức danh thực tế từng ngày, lấy từ danh sách chạy tàu đã chốt. So với chức danh chính trong danh bạ.', '',
+      '<button type="button" class="btn primary" data-rs="export"' + (d ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>');
+    var bar = '<div class="ts-bar">' + b.html +
+      '<select data-rs-ship><option value="">Tất cả tàu</option>' + ships.map(function (x) { return '<option value="' + esc(x.shipCode) + '"' + (x.shipCode === t.ship ? ' selected' : '') + '>' + esc(x.shipCode + (x.shipName && x.shipName !== x.shipCode ? ' · ' + x.shipName : '')) + '</option>'; }).join('') + '</select>' +
+      '<input class="input" type="search" data-rs-q placeholder="Tìm tên…" value="' + esc(t.q) + '"></div>';
+    if (!d) return head + '<section class="panel">' + bar + (t.error[key] ? '<div class="empty err-text">' + esc(t.error[key]) + '</div>' : '<div class="empty">Đang đọc vị trí chức vụ ' + b.label.toLowerCase() + '…</div>') + '</section>';
+    var rows = rsFilter(d.rows);
+    var usedRoles = []; rows.forEach(function (r) { Object.keys(r.days).forEach(function (iso) { var k = roleLabel(r.days[iso][0]); if (usedRoles.indexOf(k) < 0) usedRoles.push(k); }); });
+    usedRoles.sort(function (a, c) { var ia = ROLE_LIST.indexOf(a), ic = ROLE_LIST.indexOf(c); return (ia < 0 ? 99 : ia) - (ic < 0 ? 99 : ic); });
+    var totals = { other: 0, moved: 0, people: 0 };
+    var trows = rows.map(function (r) {
+      var sm = rsSummary(r); if (sm.other) totals.people++; totals.other += sm.other; totals.moved += sm.moved;
+      return { href: '#/vi-tri/' + encodeURIComponent(r.crewId), cells: ['<b>' + esc(r.fullName) + '</b><div class="sub">' + esc(r.primaryRole || 'Chưa ghi chức danh') + (r.concurrentRoles && r.concurrentRoles.length ? ' · kiêm ' + esc(r.concurrentRoles.join(', ')) : '') + '</div>', esc(r.shipCode || '—')]
+        .concat(usedRoles.map(function (k) { var v = sm.by[k] || 0; return { html: v ? '<span class="rc-n">' + roleChip(k) + v + '</span>' : '', v: v, cls: 'num' }; }))
+        .concat([{ html: '<b>' + sm.total + '</b>', v: sm.total, cls: 'num' }, { html: sm.other ? '<span class="badge warn">' + sm.other + '</span>' : '', v: sm.other, cls: 'num' }, { html: sm.moved ? '<span class="badge info">' + sm.moved + '</span>' : '', v: sm.moved, cls: 'num' }]) };
+    });
+    var sum = '<div class="ts-sum">' + rows.length + ' người · ' + totals.people + ' người có ngày làm khác chức danh chính (' + totals.other + ' ngày) · ' + totals.moved + ' ngày làm ở tàu khác' + (d.drafts ? ' · ' + d.drafts + ' ngày chưa chốt chưa được tính' : '') + '</div>';
+    var legend = '<div class="ts-legend">' + ROLE_LIST.map(function (k) { return '<span>' + roleChip(k) + esc(k) + '</span>'; }).join('') + '</div>';
+    return head + '<section class="panel">' + bar + sum + table(['Thuyền viên', 'Tàu'].concat(usedRoles.map(function (k) { return { label: k, cls: 'num' }; }))
+      .concat([{ label: 'Tổng ngày', cls: 'num' }, { label: 'Khác chức danh chính', cls: 'num' }, { label: 'Ở tàu khác', cls: 'num' }]), trows, 'Không có thuyền viên phù hợp.') + legend + '</section>';
+  };
+  function rsFilter(list) {
+    var t = state.rs, q = t.q.trim().toLowerCase();
+    return (list || []).filter(function (r) { return (!t.ship || r.shipCode === t.ship) && (!q || String(r.fullName).toLowerCase().indexOf(q) >= 0); })
+      .sort(function (a, b) { return String(a.shipCode).localeCompare(String(b.shipCode)) || ((ROLE_LIST.indexOf(a.primaryRole) + 100) % 100) - ((ROLE_LIST.indexOf(b.primaryRole) + 100) % 100) || String(a.fullName).localeCompare(String(b.fullName), 'vi'); });
+  }
+  pages.rolePerson = function (crewId) {
+    var t = state.rs, key = rsKey(crewId), d = t.cache[key], c = state.crewMap[crewId] || {};
+    rsLoad(crewId);
+    var b = rsBar(t), r = d && d.rows[0], name = (r && r.fullName) || c.fullName || crewId;
+    var head = '<div class="crumbs"><a href="#/vi-tri">Vị trí chức vụ</a> / ' + esc(name) + '</div>' +
+      '<section class="panel mb"><div class="profile-head"><span class="avatar lg">' + initials(name) + '</span><div style="flex:1;min-width:200px"><h1 class="page-title">' + esc(name) + '</h1><div class="page-sub">Chức danh chính: <b>' +
+      esc((r && r.primaryRole) || c.position || 'Chưa ghi') + '</b>' + (r && r.concurrentRoles && r.concurrentRoles.length ? ' · Kiêm nhiệm: ' + esc(r.concurrentRoles.join(', ')) : '') + ' · ' + shipLink((r && r.shipCode) || c.shipCode) + '</div></div>' +
+      '<div class="tsp-actions">' + (can('leave') ? '<a class="btn" href="#/bang-cong/' + encodeURIComponent(crewId) + '">Bảng công</a>' : '') +
+      '<button type="button" class="btn primary" data-rs="export-person" data-id="' + esc(crewId) + '"' + (r ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button></div></div></section>';
+    var bar = '<section class="panel mb"><div class="ts-bar">' + b.html + '</div>';
+    if (!d) return head + bar + (t.error[key] ? '<div class="empty err-text">' + esc(t.error[key]) + '</div>' : '<div class="empty">Đang đọc…</div>') + '</section>';
+    if (!r) return head + bar + '<div class="empty">Không có dữ liệu.</div></section>';
+    var sm = rsSummary(r), runs = rsRuns(r);
+    var kpis = '<div class="panel-body"><div class="tsp-kpis">' +
+      '<div class="tsp-kpi"><b>' + sm.total + '</b><span>Ngày đi tàu</span><small>Theo danh sách đã chốt</small></div>' +
+      Object.keys(sm.by).sort(function (a, x) { return sm.by[x] - sm.by[a]; }).map(function (k) { return '<div class="tsp-kpi"><b>' + sm.by[k] + '</b><span>' + roleChip(k) + ' ' + esc(k) + '</span><small>' + (sameRole(k, r.primaryRole) ? 'Chức danh chính' : 'Khác chức danh chính') + '</small></div>'; }).join('') +
+      '<div class="tsp-kpi ' + (sm.other ? 'g-rest' : '') + '"><b>' + sm.other + '</b><span>Ngày làm khác chức danh chính</span><small></small></div>' +
+      '<div class="tsp-kpi"><b>' + sm.moved + '</b><span>Ngày làm ở tàu khác</span><small></small></div></div>' + (d.drafts ? '<div class="sub" style="margin-top:8px">' + d.drafts + ' ngày chưa chốt danh sách nên chưa được tính.</div>' : '') + '</div></section>';
+    var detail;
+    var mark = function (iso) { var x = r.days[iso]; if (!x) return { cls: '', title: '', html: '' }; var off = r.primaryRole && !sameRole(x[0], r.primaryRole);
+      return { cls: off ? 'off ' : '', title: roleLabel(x[0]) + ' · tàu ' + x[1] + (off ? ' · khác chức danh chính' : ''), html: roleChip(x[0], x[1], r.shipCode) }; };
+    if (t.mode === 'month') detail = monthGrid(t.month, {}, mark);
+    else {
+      var days = []; for (var i = 1; i <= 31; i++) days.push(i);
+      var rowsH = [];
+      for (var mm = 1; mm <= 12; mm++) {
+        var m = t.year + '-' + ('0' + mm).slice(-2), n = new Date(Number(t.year), mm, 0).getDate(), cnt = 0, cells = '';
+        days.forEach(function (dd) {
+          if (dd > n) { cells += '<td class="na"></td>'; return; }
+          var iso = m + '-' + ('0' + dd).slice(-2), x = mark(iso); if (r.days[iso]) cnt++;
+          cells += '<td class="' + x.cls + (tsWeekday(m, dd) === 0 ? 'sun' : '') + '"' + (x.title ? ' title="' + esc(dd + '/' + mm + ': ' + x.title) + '"' : '') + '>' + x.html + '</td>';
+        });
+        rowsH.push('<tr><th class="ts-name"><button type="button" class="link-btn" data-rs-month="' + m + '">Tháng ' + mm + '</button></th>' + cells + '<td class="ts-total">' + (cnt || '') + '</td></tr>');
+      }
+      detail = '<div class="ts-wrap tsp-year"><table class="ts-table"><thead><tr><th class="ts-name">Tháng</th>' + days.map(function (x) { return '<th><span>' + x + '</span></th>'; }).join('') + '<th class="ts-total">Ngày</th></tr></thead><tbody>' + rowsH.join('') + '</tbody></table></div>' +
+        '<div class="tsp-months">' + [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(function (mm2) {
+          var m2 = t.year + '-' + ('0' + mm2).slice(-2), by = {};
+          Object.keys(r.days).forEach(function (iso) { if (iso.slice(0, 7) === m2) { var k = roleLabel(r.days[iso][0]); by[k] = (by[k] || 0) + 1; } });
+          var chips = Object.keys(by).map(function (k) { return '<span class="ts-chip">' + roleChip(k) + '<em>' + by[k] + '</em></span>'; }).join('') || '<span class="sub">Không đi tàu</span>';
+          return '<button type="button" class="tsp-month" data-rs-month="' + m2 + '"><b>Tháng ' + mm2 + '</b><div class="ts-chips">' + chips + '</div></button>';
+        }).join('') + '</div>';
+    }
+    var legend = '<div class="ts-legend"><span><i class="lg-off"></i>Ngày làm khác chức danh chính</span><span><b class="rc r0">TT<sup>T20</sup></b>Số nhỏ: tàu khác tàu gốc</span></div>';
+    var runsH = runs.length ? table(['Chức danh', 'Tàu', 'Từ ngày', 'Đến ngày', { label: 'Số ngày', cls: 'num' }, 'Ghi chú'], runs.map(function (x) {
+      return { cells: [roleChip(x.role) + ' ' + esc(x.role), esc(x.boat), fmtDate(x.from), fmtDate(x.to), { html: x.n, cls: 'num' },
+        [!sameRole(x.role, r.primaryRole) ? '<span class="badge warn">Khác chức danh chính</span>' : '', x.boat !== r.shipCode ? '<span class="badge info">Tàu khác</span>' : ''].join(' ')] };
+    })) : '<div class="empty">Không có ngày đi tàu trong ' + b.label.toLowerCase() + '.</div>';
+    var offDays = Object.keys(r.days).sort().filter(function (iso) { return r.primaryRole && !sameRole(r.days[iso][0], r.primaryRole); });
+    var offH = offDays.length ? '<div class="panel-body"><div class="tsp-days">' + offDays.map(function (iso) { var x = r.days[iso];
+      return '<span class="tsp-day off" title="' + esc(fmtDate(iso) + ' · ' + roleLabel(x[0]) + ' · tàu ' + x[1]) + '"><b>' + Number(iso.slice(8)) + '/' + Number(iso.slice(5, 7)) + '</b>' + roleChip(x[0], x[1], r.shipCode) + '</span>'; }).join('') + '</div></div>'
+      : '<div class="empty">Không có ngày nào làm khác chức danh chính.</div>';
+    return head + bar + kpis +
+      panel('Các giai đoạn giữ chức vụ · ' + b.label, runsH, { flush: true, cls: 'mb' }) +
+      panel('Lịch chức vụ theo ngày · ' + b.label, detail + legend, { flush: true, cls: 'mb' }) +
+      panel('Ngày làm khác chức danh chính (' + offDays.length + ')', offH, { flush: true });
+  };
+  function rsExport(crewId) {
+    var t = state.rs, d = t.cache[rsKey(crewId || '')]; if (!d) return;
+    var rows = crewId ? d.rows : rsFilter(d.rows), label = t.mode === 'year' ? 'NĂM ' + t.year : 'THÁNG ' + Number(t.month.slice(5, 7)) + '/' + t.month.slice(0, 4);
+    var usedRoles = []; rows.forEach(function (r) { Object.keys(r.days).forEach(function (iso) { var k = roleLabel(r.days[iso][0]); if (usedRoles.indexOf(k) < 0) usedRoles.push(k); }); });
+    usedRoles.sort(function (a, c) { var ia = ROLE_LIST.indexOf(a), ic = ROLE_LIST.indexOf(c); return (ia < 0 ? 99 : ia) - (ic < 0 ? 99 : ic); });
+    var s1 = { name: 'Thống kê', rows: [['THỐNG KÊ VỊ TRÍ CHỨC VỤ ' + label], ['STT', 'Họ tên', 'Tàu', 'Chức danh chính', 'Kiêm nhiệm'].concat(usedRoles).concat(['Tổng ngày đi tàu', 'Ngày khác chức danh chính', 'Ngày ở tàu khác'])]
+      .concat(rows.map(function (r, i) { var sm = rsSummary(r); return [i + 1, r.fullName, r.shipCode, r.primaryRole, (r.concurrentRoles || []).join(', ')].concat(usedRoles.map(function (k) { return sm.by[k] || 0; })).concat([sm.total, sm.other, sm.moved]); })),
+      widths: [5, 26, 8, 16, 22].concat(usedRoles.map(function () { return 13; })).concat([12, 14, 12]), freeze: { rows: 2, cols: 2 }, styles: function (rr) { return rr === 1 ? 1 : 0; } };
+    var s2rows = [['Họ tên', 'Tàu gốc', 'Chức danh', 'Tàu', 'Từ ngày', 'Đến ngày', 'Số ngày', 'Ghi chú']];
+    rows.forEach(function (r) { rsRuns(r).forEach(function (x) { s2rows.push([r.fullName, r.shipCode, x.role, x.boat, fmtDate(x.from), fmtDate(x.to), x.n, [!sameRole(x.role, r.primaryRole) ? 'Khác chức danh chính' : '', x.boat !== r.shipCode ? 'Tàu khác' : ''].filter(Boolean).join('; ')]); }); });
+    var s2 = { name: 'Giai đoạn', rows: s2rows, widths: [26, 9, 16, 8, 12, 12, 9, 26], freeze: { rows: 1, cols: 1 } };
+    var s3rows = [['Ngày', 'Thứ', 'Họ tên', 'Tàu', 'Chức danh', 'Chức danh chính', 'Khác chức danh chính']];
+    rows.forEach(function (r) { Object.keys(r.days).sort().forEach(function (iso) { var x = r.days[iso]; s3rows.push([fmtDate(iso), WD_SHORT[new Date(iso + 'T00:00:00').getDay()], r.fullName, x[1], roleLabel(x[0]), r.primaryRole, r.primaryRole && !sameRole(x[0], r.primaryRole) ? 'Có' : '']); }); });
+    var s3 = { name: 'Chi tiết theo ngày', rows: s3rows, widths: [12, 6, 26, 8, 16, 16, 12], freeze: { rows: 1, cols: 0 } };
+    var nm = crewId && rows[0] ? '_' + String(rows[0].fullName).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '_') : (t.ship ? '_' + t.ship : '');
+    XLSX_LITE.download(XLSX_LITE.workbook([s1, s2, s3]), 'Vi_tri_chuc_vu' + nm + '_' + (t.mode === 'year' ? t.year : t.month.replace('-', '_')) + '.xlsx');
+  }
+  document.getElementById('view').addEventListener('click', function (e) {
+    var mb = e.target.closest('[data-rs-month]');
+    if (mb) { state.rs.mode = 'month'; state.rs.month = mb.getAttribute('data-rs-month'); render(); window.scrollTo(0, 0); return; }
+    var b = e.target.closest('[data-rs]'); if (!b) return;
+    var t = state.rs, a = b.getAttribute('data-rs');
+    if (a === 'export' || a === 'export-person') { try { rsExport(a === 'export-person' ? b.getAttribute('data-id') : ''); } catch (err) { alertBox('Không xuất được file: ' + err.message); } return; }
+    if (a === 'mode-month') { t.mode = 'month'; if (t.month.slice(0, 4) !== t.year) t.month = t.year + (t.year === tsMonthNow().slice(0, 4) ? tsMonthNow().slice(4) : '-01'); }
+    else if (a === 'mode-year') { t.mode = 'year'; t.year = t.month.slice(0, 4); }
+    else if (t.mode === 'year') t.year = a === 'now' ? tsMonthNow().slice(0, 4) : String(Number(t.year) + (a === 'prev' ? -1 : 1));
+    else t.month = a === 'now' ? tsMonthNow() : tsShift(t.month, a === 'prev' ? -1 : 1);
+    t.error = {}; render();
+  });
+  document.getElementById('view').addEventListener('change', function (e) { if (e.target.hasAttribute('data-rs-ship')) { state.rs.ship = e.target.value; render(); } });
+  var rsTimer;
+  document.getElementById('view').addEventListener('input', function (e) {
+    if (!e.target.hasAttribute('data-rs-q')) return;
+    state.rs.q = e.target.value; clearTimeout(rsTimer);
+    rsTimer = setTimeout(function () { render(); var el = $view.querySelector('[data-rs-q]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 250);
+  });
+
   function alertBox(msg) { openDialog('<h2>Thông báo</h2><p>' + esc(msg) + '</p><div class="dialog-actions"><button class="btn primary" value="cancel">Đóng</button></div>', function () {}); }
 
   pages.calendar = function () {
@@ -1394,6 +1588,7 @@
     { path: 'giay-to', label: 'Hồ sơ giấy tờ', ico: 'file', show: function () { return can('docs'); } },
     { path: 'chuyen-hom-nay', label: 'Chuyến hôm nay', ico: 'anchor', show: function () { return can('trips'); } },
     { path: 'bang-cong', label: 'Bảng công', ico: 'table', show: function () { return can('leave'); } },
+    { path: 'vi-tri', label: 'Vị trí chức vụ', ico: 'users', show: function () { return can('trips'); } },
     { group: 'Theo dõi' },
     { path: 'canh-bao', label: 'Hạn & cảnh báo', ico: 'bell', show: function () { return can('docs') || can('crew'); }, badge: function () { return allDeadlines().filter(function (x) { return x.state === 'overdue'; }).length; } },
     { path: 'kiem-tra', label: 'Chất lượng dữ liệu', ico: 'shield', show: function () { return can('docs') && can('crew') && fullInfo(); } },
@@ -1405,7 +1600,7 @@
     var h = (location.hash || '').replace(/^#\/?/, '');
     var parts = h.split('/');
     var p = decodeURIComponent(parts[0] || 'dashboard'), arg = decodeURIComponent(parts.slice(1).join('/'));
-    var page = p === 'tau' ? (arg ? 'ship' : 'ships') : p === 'thuyen-vien' ? (arg ? 'person' : 'crew') : p === 'bang-cong' && arg ? 'tsPerson' : ROUTES[p];
+    var page = p === 'tau' ? (arg ? 'ship' : 'ships') : p === 'thuyen-vien' ? (arg ? 'person' : 'crew') : p === 'bang-cong' && arg ? 'tsPerson' : p === 'vi-tri' ? (arg ? 'rolePerson' : 'roles') : ROUTES[p];
     var item = MENU.filter(function (m) { return m.path === p; })[0];
     if (!page || (item && item.show && !item.show())) return { section: 'dashboard', page: 'dashboard', arg: '' };
     return { section: p, page: page, arg: arg };
@@ -1548,7 +1743,10 @@
     if (route().page !== 'search') location.hash = '#/tim-kiem'; else render();
   }
 
-  document.getElementById('btn-reload').addEventListener('click', function () { loadAll(true); if (route().page === 'users') loadUsers(); });
+  document.getElementById('btn-reload').addEventListener('click', function () {
+    state.rs.cache = {}; state.rs.error = {}; state.ts.data = null; state.ts.error = ''; state.tsp.key = ''; state.tsp.error = '';
+    loadAll(true); if (route().page === 'users') loadUsers();
+  });
   document.getElementById('btn-menu').addEventListener('click', function () { document.body.classList.toggle('menu-open'); });
   document.getElementById('backdrop').addEventListener('click', function () { document.body.classList.remove('menu-open'); });
   document.getElementById('btn-server').addEventListener('click', showServerSettings);
