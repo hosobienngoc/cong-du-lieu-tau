@@ -500,7 +500,7 @@ dialog::backdrop { background: rgba(29, 26, 34, .45); backdrop-filter: blur(2px)
 
 /* Điện thoại: không có vùng nào cuộn ngang, tránh trang bị trượt sang bên khi vuốt */
 @media (max-width: 640px) {
-  html, body { overflow-x: hidden; overscroll-behavior-x: none; }
+  html, body { overflow-x: clip; overscroll-behavior-x: none; }
   .main { overflow-x: clip; }
   .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0; padding: 0 8px; overflow: visible; }
   .tab { padding: 14px 4px; text-align: center; white-space: nowrap; font-size: 14px; }
@@ -518,4 +518,72 @@ dialog::backdrop { background: rgba(29, 26, 34, .45); backdrop-filter: blur(2px)
   .cal-month { text-align: left; }
   .table-wrap.keep th, .table-wrap.keep td { padding: 8px 6px; font-size: 13px; }
   .table-wrap.keep th { white-space: normal; font-size: 10.5px; letter-spacing: .02em; }
+}
+
+/* =================== Bảng công =================== */
+.ts-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line-2); }
+.ts-month { font-size: 18px; font-weight: 700; min-width: 150px; }
+.ts-bar select { min-width: 180px; }
+.ts-bar .input { flex: 1; min-width: 180px; max-width: 320px; margin-left: auto; }
+.ts-sum { padding: 10px 20px; color: var(--text-2); font-size: 13px; border-bottom: 1px solid var(--line-2); }
+.ts-sum b { color: var(--text); }
+.note { margin: 12px 20px 0; padding: 10px 14px; border-radius: 10px; font-size: 13.5px; }
+.note.warn { background: var(--warn-bg); color: var(--warn); }
+.err-text { color: var(--danger); }
+.ts-wrap { overflow: auto; max-height: calc(100vh - 230px); }
+.ts-table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 12.5px; }
+.ts-table th, .ts-table td { padding: 0; border-bottom: 1px solid var(--line-2); border-right: 1px solid var(--line-2); text-align: center; vertical-align: middle; height: 34px; min-width: 32px; }
+.ts-table thead th { position: sticky; top: 0; z-index: 2; background: #faf9fc; cursor: default; text-transform: none; letter-spacing: 0; color: var(--text-2); font-size: 12px; padding: 4px 2px; line-height: 1.1; }
+.ts-table thead th span { display: block; font-weight: 700; color: var(--text); }
+.ts-table thead th small { font-weight: 500; font-size: 10.5px; color: var(--muted); }
+.ts-table thead th.sun span, .ts-table thead th.sun small { color: var(--danger); }
+.ts-table thead th.today { background: var(--brand-50); box-shadow: inset 0 -2px 0 var(--brand); }
+.ts-table td.sun { background: #fdf7f8; }
+.ts-table .ts-name { position: sticky; left: 0; z-index: 1; background: var(--panel); text-align: left; padding: 6px 12px; min-width: 190px; max-width: 230px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; text-transform: none; letter-spacing: 0; }
+.ts-table thead .ts-name { z-index: 3; background: #faf9fc; font-size: 12px; }
+.ts-table .ts-name a { color: var(--text); display: block; overflow: hidden; text-overflow: ellipsis; }
+.ts-table .ts-name small { display: block; color: var(--muted); font-weight: 500; font-size: 11.5px; }
+.ts-table .ts-total { background: #faf9fc; font-weight: 700; min-width: 38px; font-variant-numeric: tabular-nums; }
+.ts-table td.ed { box-shadow: inset 0 0 0 2px #e3a23b; }
+.ts-table td.mv .tc { text-decoration: underline dotted; }
+.ts-table tbody tr:hover td, .ts-table tbody tr:hover th { background: #f8f6fb; }
+.tc { display: inline-block; min-width: 26px; padding: 1px 3px; border-radius: 6px; font-size: 11.5px; font-weight: 700; line-height: 1.6; }
+.tc.g-nd { background: var(--teal-bg); color: var(--teal); }
+.tc.g-work { background: var(--info-bg); color: var(--info); }
+.tc.g-idle { background: #eeedf1; color: #5f5a66; }
+.tc.g-rest { background: var(--warn-bg); color: var(--warn); }
+.tc.g-leave { background: var(--ok-bg); color: var(--ok); }
+.tc.g-sick { background: #f1e9fb; color: #7a43b6; }
+.tc.g-bad { background: var(--danger-bg); color: var(--danger); }
+.ts-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 14px 20px; border-top: 1px solid var(--line-2); font-size: 12.5px; color: var(--text-2); }
+.ts-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ts-cards { display: none; }
+
+@media (max-width: 640px) {
+  .ts-wrap { display: none; }
+  .ts-cards { display: grid; gap: 10px; padding: 12px; }
+  .ts-bar { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 12px 14px; }
+  .ts-bar > * { min-width: 0 !important; }
+  .ts-month { text-align: right; font-size: 17px; }
+  .ts-bar select, .ts-bar .input { grid-column: 1 / -1; width: 100%; max-width: none; margin: 0; }
+  .ts-bar .seg button { white-space: nowrap; }
+  .ts-sum { padding: 10px 14px; }
+  .note { margin: 10px 14px 0; }
+  .ts-legend { padding: 12px 14px; }
+  .page-head .btn.primary { width: 100%; }
+  .page-head > div:last-child { width: 100%; }
+  .ts-card { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .ts-card-head { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 10px; background: none; border: 0; padding: 0; text-align: left; color: var(--text); cursor: pointer; }
+  .ts-card-head b { display: block; font-size: 15.5px; }
+  .ts-card-head small { display: block; color: var(--muted); font-size: 12.5px; }
+  .ts-card-head .ico { color: var(--muted); transform: rotate(90deg); }
+  .ts-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .ts-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px 2px 3px; }
+  .ts-chip em { font-style: normal; font-weight: 700; font-size: 13px; }
+  .ts-mini { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 12px; }
+  .ts-mini i { font-style: normal; font-size: 11px; font-weight: 600; color: var(--muted); text-align: center; }
+  .ts-mini span { min-height: 44px; border-radius: 8px; background: #fbfafc; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+  .ts-mini span.today { box-shadow: inset 0 0 0 1.5px var(--brand); }
+  .ts-mini small { font-size: 10.5px; color: var(--muted); }
+  .ts-mini .tc { min-width: 0; font-size: 11px; padding: 0 3px; }
 }

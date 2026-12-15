@@ -268,6 +268,8 @@
     right: '<path d="m9 5 7 7-7 7"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m14 6 4 4"/>',
     trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13"/>',
+    table: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M3.5 14.5h17M9 4.5v15"/>',
+    download: '<path d="M12 4v11"/><path d="m7 10.5 5 5 5-5"/><path d="M5 19.5h14"/>',
     eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>'
   };
   function icon(name) {
@@ -803,6 +805,156 @@
     var el = document.getElementById('cal-panel');
     if (el) { el.innerHTML = calendarHtml(route().page === 'dashboard'); } else render();
   }
+
+  // =====================================================================
+  //  BẢNG CÔNG (đọc từ hệ thống nhân sự, tính như bảng công gốc)
+  // =====================================================================
+  var TS_GROUP = { 'NĐ': 'nd', HD: 'work', TV: 'work', TN: 'work', H: 'work', X: 'idle', 'LĐ': 'idle', BA: 'idle', Sc: 'idle', P: 'rest', PN: 'leave', BU: 'leave', RC: 'leave', TS: 'leave', 'Ô': 'sick', RO: 'bad', KP: 'bad' };
+  var TS_ORDER = ['HD', 'X', 'Sc', 'NĐ', 'TV', 'TN', 'LĐ', 'BA', 'H', 'BU', 'RC', 'RO', 'KP', 'Ô', 'TS', 'P', 'PN'];
+  var TS_NAMES = { P: 'Ngày nghỉ theo quy định', PN: 'Nghỉ phép năm', 'Ô': 'Nghỉ ốm', RO: 'Việc riêng không lương', RC: 'Việc riêng có lương', TS: 'Thai sản', BU: 'Nghỉ bù', KP: 'Nghỉ không phép', X: 'Tàu đỗ nghỉ không khách', Sc: 'Tàu đỗ sửa chữa', 'NĐ': 'Đi ngủ đêm', HD: 'Đi làm hướng dẫn viên', TV: 'Thăm vịnh trong ngày', TN: 'Đi tàu ngoài', 'LĐ': 'Tàu lên đà', BA: 'Tàu tránh bão', H: 'Đi học, đi họp' };
+  var WD_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  function tsMonthNow() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  state.ts = { month: tsMonthNow(), data: null, loading: false, error: '', ship: '', q: '', open: {} };
+  function tsShift(m, n) { var d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + n, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+  function tsWeekday(month, day) { return new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, day).getDay(); }
+  function tsDemo(month) {
+    var n = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate(), todayIso = isoOf(new Date());
+    var leave = {}; state.attendance.forEach(function (a) { leave[isoFromAny(a.date) + '|' + a.crewId] = a.code; });
+    var rows = state.crew.filter(isActive).map(function (c, ci) {
+      var codes = [];
+      for (var d = 1; d <= n; d++) {
+        var iso = month + '-' + ('0' + d).slice(-2);
+        if (iso > todayIso) { codes.push(''); continue; }
+        var k = (d * 7 + ci * 3) % 11;
+        codes.push(leave[iso + '|' + c.crewId] || (k === 0 ? 'X' : k < 3 ? 'P' : k === 5 && ci === 1 ? 'HD' : 'NĐ'));
+      }
+      return { crewId: c.crewId, fullName: c.fullName, shipCode: c.shipCode, position: c.position, codes: codes, moved: {}, edited: [] };
+    });
+    return { ok: true, month: month, days: n, today: todayIso, drafts: [], rows: rows, codeNames: TS_NAMES, codeOrder: TS_ORDER };
+  }
+  function loadTimesheet() {
+    var ts = state.ts, month = ts.month;
+    ts.loading = true; ts.error = '';
+    var p = session.demo ? Promise.resolve(tsDemo(month)) : api('timesheet', { month: month });
+    p.then(function (r) { if (ts.month !== month) return; ts.data = r; })
+      .catch(function (e) { if (e.code === 'AUTH') { logout(e.message); return; } ts.error = e.message; ts.data = null; })
+      .then(function () { ts.loading = false; if (route().page === 'timesheet') render(); });
+  }
+  function tsRows() {
+    var ts = state.ts, d = ts.data, q = ts.q.trim().toLowerCase();
+    return (d.rows || []).filter(function (r) {
+      return (!ts.ship || r.shipCode === ts.ship) && (!q || String(r.fullName).toLowerCase().indexOf(q) >= 0 || String(r.crewId).toLowerCase().indexOf(q) >= 0);
+    }).map(function (r) {
+      var tally = {}; r.codes.forEach(function (c) { if (c) tally[c] = (tally[c] || 0) + 1; });
+      return Object.assign({ tally: tally }, r);
+    });
+  }
+  function tsCode(c) { return c ? '<b class="tc g-' + (TS_GROUP[c] || 'idle') + '">' + esc(c) + '</b>' : ''; }
+  pages.timesheet = function () {
+    var ts = state.ts, d = ts.data;
+    if (!ts.loading && (!d || d.month !== ts.month) && !ts.error) { loadTimesheet(); }
+    var m = ts.month, label = 'Tháng ' + Number(m.slice(5, 7)) + '/' + m.slice(0, 4);
+    var ships = state.ships.filter(function (s) { return s.inNhanSu; });
+    var head = pageHead('Bảng công', 'Đọc trực tiếp từ hệ thống nhân sự, tính như bảng công gốc: Sửa công > Báo nghỉ đã duyệt > ngày đã chốt.',
+      '', '<button type="button" class="btn primary" data-ts="export"' + (d && d.month === m && !ts.loading ? '' : ' disabled') + '>' + icon('download') + 'Xuất Excel</button>');
+    var bar = '<div class="ts-bar"><div class="seg"><button type="button" data-ts="prev" aria-label="Tháng trước">' + icon('left') + '</button>' +
+      '<button type="button" data-ts="now">Tháng này</button><button type="button" data-ts="next" aria-label="Tháng sau">' + icon('right') + '</button></div>' +
+      '<div class="ts-month">' + label + '</div>' +
+      '<select data-ts-ship><option value="">Tất cả tàu</option>' + ships.map(function (s) { return '<option value="' + esc(s.shipCode) + '"' + (s.shipCode === ts.ship ? ' selected' : '') + '>' + esc(s.shipCode + (s.shipName && s.shipName !== s.shipCode ? ' · ' + s.shipName : '')) + '</option>'; }).join('') + '</select>' +
+      '<input class="input" type="search" data-ts-q placeholder="Tìm tên thuyền viên…" value="' + esc(ts.q) + '"></div>';
+    if (ts.loading || !d || d.month !== m) {
+      return head + '<section class="panel">' + bar + (ts.error ? '<div class="empty err-text">' + esc(ts.error) + '</div>' : '<div class="empty">Đang đọc bảng công ' + label.toLowerCase() + '…</div>') + '</section>';
+    }
+    var rows = tsRows(), n = d.days;
+    var order = (d.codeOrder || TS_ORDER), names = Object.assign({}, TS_NAMES, d.codeNames || {});
+    var used = order.filter(function (c) { return rows.some(function (r) { return r.tally[c]; }); });
+    rows.forEach(function (r) { Object.keys(r.tally).forEach(function (c) { if (used.indexOf(c) < 0) used.push(c); }); });
+    var notes = '';
+    if (d.drafts && d.drafts.length) notes += '<div class="note warn">Ngày ' + d.drafts.join(', ') + ' chưa chốt danh sách chạy tàu nên chưa được tính công.</div>';
+    var legend = used.length ? '<div class="ts-legend">' + used.map(function (c) { return '<span>' + tsCode(c) + esc(names[c] || c) + '</span>'; }).join('') + '</div>' : '';
+    var totals = {}; rows.forEach(function (r) { Object.keys(r.tally).forEach(function (c) { totals[c] = (totals[c] || 0) + r.tally[c]; }); });
+    var sum = '<div class="ts-sum">' + rows.length + ' người' + (used.length ? ' · ' + used.map(function (c) { return esc(c) + ': <b>' + totals[c] + '</b>'; }).join(' · ') : '') + '</div>';
+    if (!rows.length) return head + '<section class="panel">' + bar + notes + '<div class="empty">Không có thuyền viên phù hợp.</div></section>';
+    var days = []; for (var i = 1; i <= n; i++) days.push(i);
+    var todayDay = d.today && d.today.slice(0, 7) === m ? Number(d.today.slice(8)) : 0;
+    // Máy tính: bảng tháng
+    var table = '<div class="ts-wrap"><table class="ts-table"><thead><tr><th class="ts-name">Thuyền viên</th>' + days.map(function (x) {
+      var wd = tsWeekday(m, x);
+      return '<th class="' + (wd === 0 ? 'sun' : '') + (x === todayDay ? ' today' : '') + '"><span>' + x + '</span><small>' + WD_SHORT[wd] + '</small></th>';
+    }).join('') + used.map(function (c) { return '<th class="ts-total">' + esc(c) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) {
+      return '<tr><th class="ts-name"><a href="#/thuyen-vien/' + encodeURIComponent(r.crewId) + '">' + esc(r.fullName) + '</a><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></th>' +
+        r.codes.map(function (c, k) {
+          var day = k + 1, mv = r.moved && r.moved[day], ed = r.edited && r.edited.indexOf(day) >= 0, wd = tsWeekday(m, day);
+          var t = [names[c] || '', mv ? 'Điều động sang tàu ' + mv : '', ed ? 'Đã sửa công' : ''].filter(Boolean).join(' · ');
+          return '<td class="' + (wd === 0 ? 'sun' : '') + (ed ? ' ed' : '') + (mv ? ' mv' : '') + '"' + (t ? ' title="' + esc(day + '/' + Number(m.slice(5, 7)) + ': ' + t) + '"' : '') + '>' + tsCode(c) + '</td>';
+        }).join('') + used.map(function (c) { return '<td class="ts-total">' + (r.tally[c] || '') + '</td>'; }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+    // Điện thoại: thẻ từng người, bấm để xem lịch tháng
+    var first = (tsWeekday(m, 1) + 6) % 7;
+    var cards = '<div class="ts-cards">' + rows.map(function (r) {
+      var open = !!ts.open[r.crewId];
+      var chips = used.filter(function (c) { return r.tally[c]; }).map(function (c) { return '<span class="ts-chip">' + tsCode(c) + '<em>' + r.tally[c] + '</em></span>'; }).join('') || '<span class="sub">Chưa có công</span>';
+      var grid = '';
+      if (open) {
+        grid = '<div class="ts-mini">' + ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(function (w) { return '<i>' + w + '</i>'; }).join('');
+        for (var b = 0; b < first; b++) grid += '<span></span>';
+        r.codes.forEach(function (c, k) { grid += '<span class="' + (k + 1 === todayDay ? 'today' : '') + '"><small>' + (k + 1) + '</small>' + tsCode(c) + '</span>'; });
+        grid += '</div>';
+      }
+      return '<div class="ts-card"><button type="button" class="ts-card-head" data-ts-open="' + esc(r.crewId) + '"><div><b>' + esc(r.fullName) + '</b><small>' + esc([r.position, r.shipCode].filter(Boolean).join(' · ')) + '</small></div>' + icon(open ? 'left' : 'right') + '</button>' +
+        '<div class="ts-chips">' + chips + '</div>' + grid + '</div>';
+    }).join('') + '</div>';
+    return head + '<section class="panel">' + bar + notes + sum + table + cards + legend + '</section>';
+  };
+  function exportTimesheet() {
+    var ts = state.ts, d = ts.data; if (!d) return;
+    var rows = tsRows(), m = d.month, n = d.days, order = d.codeOrder || TS_ORDER, names = Object.assign({}, TS_NAMES, d.codeNames || {});
+    var days = []; for (var i = 1; i <= n; i++) days.push(i);
+    var title = 'BẢNG CÔNG THÁNG ' + Number(m.slice(5, 7)) + '/' + m.slice(0, 4);
+    function sheet(name, list, sub) {
+      var head = ['STT', 'Họ tên', 'Tàu', 'Chức vụ'].concat(days).concat(order.map(function (c) { return 'Tổng ' + c; })).concat(['Điều động (ngày: tàu)']);
+      var wd = ['', '', '', ''].concat(days.map(function (x) { return WD_SHORT[tsWeekday(m, x)]; }));
+      var body = list.map(function (r, k) {
+        return [k + 1, r.fullName, r.shipCode, r.position || ''].concat(r.codes).concat(order.map(function (c) { return r.tally[c] || 0; }))
+          .concat([Object.keys(r.moved || {}).map(function (x) { return x + ': ' + r.moved[x]; }).join('; ')]);
+      });
+      var sunCols = {}; days.forEach(function (x, k) { if (tsWeekday(m, x) === 0) sunCols[4 + k] = 1; });
+      return {
+        name: name, rows: [[title + (sub ? ' · ' + sub : '')], head, wd].concat(body),
+        widths: [5, 26, 8, 16].concat(days.map(function () { return 4.6; })).concat(order.map(function () { return 7; })).concat([24]),
+        freeze: { rows: 3, cols: 2 },
+        styles: function (r, c) { if (r === 0) return 0; if (r <= 2) return sunCols[c] ? 3 : 1; return c >= 4 && c < 4 + n ? 2 : (c >= 4 + n && c < 4 + n + order.length ? 2 : 0); }
+      };
+    }
+    var sheets = [sheet('Tổng hợp', rows, ts.ship ? 'Tàu ' + ts.ship : '')];
+    var shipCodes = []; rows.forEach(function (r) { if (r.shipCode && shipCodes.indexOf(r.shipCode) < 0) shipCodes.push(r.shipCode); });
+    if (shipCodes.length > 1) shipCodes.forEach(function (sc) { sheets.push(sheet('Tàu ' + sc, rows.filter(function (r) { return r.shipCode === sc; }), 'Tàu ' + sc)); });
+    sheets.push({ name: 'Ký hiệu', rows: [['Ký hiệu', 'Ý nghĩa']].concat(order.map(function (c) { return [c, names[c] || c]; })), widths: [10, 40] });
+    var blob = XLSX_LITE.workbook(sheets);
+    XLSX_LITE.download(blob, 'Bang_cong_' + m.replace('-', '_') + (ts.ship ? '_' + ts.ship : '') + '.xlsx');
+  }
+  document.getElementById('view').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-ts]');
+    if (b) {
+      var a = b.getAttribute('data-ts'), ts = state.ts;
+      if (a === 'export') { try { exportTimesheet(); } catch (err) { alertBox('Không xuất được file: ' + err.message); } return; }
+      ts.month = a === 'prev' ? tsShift(ts.month, -1) : a === 'next' ? tsShift(ts.month, 1) : tsMonthNow();
+      ts.error = ''; ts.open = {}; render(); return;
+    }
+    var o = e.target.closest('[data-ts-open]');
+    if (o) { var id = o.getAttribute('data-ts-open'); state.ts.open[id] = !state.ts.open[id]; render(); }
+  });
+  document.getElementById('view').addEventListener('change', function (e) {
+    if (e.target.hasAttribute('data-ts-ship')) { state.ts.ship = e.target.value; render(); }
+  });
+  var tsTimer;
+  document.getElementById('view').addEventListener('input', function (e) {
+    if (!e.target.hasAttribute('data-ts-q')) return;
+    state.ts.q = e.target.value; clearTimeout(tsTimer);
+    tsTimer = setTimeout(function () { render(); var el = $view.querySelector('[data-ts-q]'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 250);
+  });
+  function alertBox(msg) { openDialog('<h2>Thông báo</h2><p>' + esc(msg) + '</p><div class="dialog-actions"><button class="btn primary" value="cancel">Đóng</button></div>', function () {}); }
+
   pages.calendar = function () {
     return pageHead('Lịch tháng', 'Giấy tờ hết hạn và lịch nghỉ của thuyền viên. Bật/tắt từng loại bằng các nút màu.') + '<section class="panel" id="cal-panel">' + calendarHtml(false) + '</section>';
   };
@@ -1015,13 +1167,14 @@
     { path: 'thuyen-vien', label: 'Thuyền viên', ico: 'users', show: function () { return can('crew'); } },
     { path: 'giay-to', label: 'Hồ sơ giấy tờ', ico: 'file', show: function () { return can('docs'); } },
     { path: 'chuyen-hom-nay', label: 'Chuyến hôm nay', ico: 'anchor', show: function () { return can('trips'); } },
+    { path: 'bang-cong', label: 'Bảng công', ico: 'table', show: function () { return can('leave'); } },
     { group: 'Theo dõi' },
     { path: 'canh-bao', label: 'Hạn & cảnh báo', ico: 'bell', show: function () { return can('docs') || can('crew'); }, badge: function () { return allDeadlines().filter(function (x) { return x.state === 'overdue'; }).length; } },
     { path: 'kiem-tra', label: 'Chất lượng dữ liệu', ico: 'shield', show: function () { return can('docs') && can('crew') && fullInfo(); } },
     { group: 'Hệ thống', show: function () { return can('users'); } },
     { path: 'tai-khoan', label: 'Tài khoản & phân quyền', ico: 'key', show: function () { return can('users'); } }
   ];
-  var ROUTES = { dashboard: 'dashboard', lich: 'calendar', 'giay-to': 'docs', 'canh-bao': 'alerts', 'chuyen-hom-nay': 'today', 'kiem-tra': 'quality', 'tim-kiem': 'search', 'tai-khoan': 'users' };
+  var ROUTES = { 'bang-cong': 'timesheet', dashboard: 'dashboard', lich: 'calendar', 'giay-to': 'docs', 'canh-bao': 'alerts', 'chuyen-hom-nay': 'today', 'kiem-tra': 'quality', 'tim-kiem': 'search', 'tai-khoan': 'users' };
   function route() {
     var h = (location.hash || '').replace(/^#\/?/, '');
     var parts = h.split('/');
@@ -1038,7 +1191,7 @@
       return '<a class="menu-item' + (section === m.path ? ' active' : '') + '" href="#/' + m.path + '" title="' + esc(m.label) + '">' + icon(m.ico) + '<span>' + m.label + '</span>' + (n ? '<span class="count">' + n + '</span>' : '') + '</a>';
     }).join('');
     // Thanh điều hướng dưới cùng trên điện thoại: 4 mục hay dùng + nút Menu.
-    var SHORT = { dashboard: 'Tổng quan', lich: 'Lịch', 'thuyen-vien': 'Thuyền viên', 'canh-bao': 'Cảnh báo', tau: 'Đội tàu', 'giay-to': 'Giấy tờ', 'chuyen-hom-nay': 'Chuyến' };
+    var SHORT = { 'bang-cong': 'Bảng công', dashboard: 'Tổng quan', lich: 'Lịch', 'thuyen-vien': 'Thuyền viên', 'canh-bao': 'Cảnh báo', tau: 'Đội tàu', 'giay-to': 'Giấy tờ', 'chuyen-hom-nay': 'Chuyến' };
     var pick = ['dashboard', 'lich', 'thuyen-vien', 'canh-bao', 'tau', 'giay-to', 'chuyen-hom-nay'].map(function (k) { return MENU.filter(function (m) { return m.path === k; })[0]; })
       .filter(function (m) { return m && (!m.show || m.show()); }).slice(0, 4);
     var inBar = pick.some(function (m) { return m.path === section; });

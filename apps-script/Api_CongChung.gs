@@ -35,6 +35,9 @@ var CONG_CONFIG = {
   planStatuses: ['submitted', 'approved'],
 
   // Tên mã công, theo đúng bảng mã của hệ thống nhân sự.
+  // Thứ tự mã trên bảng công (giống hệ thống nhân sự).
+  codeOrder: ['HD', 'X', 'Sc', 'NĐ', 'TV', 'TN', 'LĐ', 'BA', 'H', 'BU', 'RC', 'RO', 'KP', 'Ô', 'TS', 'P', 'PN'],
+
   codeNames: {
     P: 'Ngày nghỉ theo quy định', PN: 'Nghỉ phép năm', 'Ô': 'Nghỉ ốm', RO: 'Việc riêng không lương', RC: 'Việc riêng có lương',
     TS: 'Thai sản', BU: 'Nghỉ bù', KP: 'Nghỉ không phép', X: 'Tàu đỗ nghỉ không khách', Sc: 'Tàu đỗ sửa chữa', 'NĐ': 'Đi ngủ đêm',
@@ -87,6 +90,10 @@ function doPost(e) {
     if (a === 'data') {
       if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
       return cong_json_(cong_filterFor_(cong_getFull_(!!req.nocache && ROLES[user.role].users), user));
+    }
+    if (a === 'timesheet') {
+      if (user.mustChange) return cong_json_({ ok: false, code: 'MUST_CHANGE', error: 'Bạn cần đổi mật khẩu trước khi sử dụng.' });
+      return cong_json_(cong_timesheet_(user, req));
     }
     if (a.indexOf('users.') === 0) {
       if (!ROLES[user.role] || !ROLES[user.role].users) return cong_json_({ ok: false, error: 'Bạn không có quyền quản trị tài khoản.' });
@@ -239,44 +246,12 @@ function cong_build_() {
 
   // ---- NGHỈ THỰC TẾ: tính mã công từng ngày y như bảng công của hệ thống nhân sự ----
   var attendance = cong_safe_(errors, 'Nhân sự / bảng công (SuaCong, BaoNghi, ChuyenNgay)', function () {
-    var adjust = {};
-    cong_readJsonTable_(ns, 'SuaCong').forEach(function (r) {
-      var parts = r.id.split('|'), j = r.j;
-      var iso = cong_iso_(j.date || parts[0], tz), pid = String(j.personId || parts[1] || '').trim();
-      if (iso && pid && j.code) adjust[iso + '|' + pid] = String(j.code).trim();
-    });
-    var leavesBy = {};
-    cong_readJsonTable_(ns, 'BaoNghi').forEach(function (r) {
-      var j = r.j;
-      if (String(j.status || '').toLowerCase() !== 'approved' || !j.personId) return;
-      var from = cong_iso_(j.from, tz), to = cong_iso_(j.to, tz) || from;
-      if (!from) return;
-      (leavesBy[j.personId] = leavesBy[j.personId] || []).push({ from: from, to: to, type: String(j.type || '').trim() });
-    });
-    var trips = {};
-    cong_readJsonTable_(ns, 'ChuyenNgay').forEach(function (r) {
-      var iso = cong_iso_(r.j.date || r.id, tz); if (!iso) return;
-      // Chỉ tính người trên các tàu được chọn chạy hôm đó (giống bảng công).
-      var assigned = {}, selected = r.j.selected || [];
-      selected.forEach(function (b) { ((r.j.boats || {})[b] || { crew: [] }).crew.forEach(function (c) { assigned[c.id] = 1; }); });
-      trips[iso] = { locked: !!r.j.locked, selected: selected.map(cong_code_), assigned: assigned };
-    });
-    var leaveCodes = CONG_CONFIG.actualLeaveCodes, out = [];
+    var idx = cong_attIndex_(ns, tz), leaveCodes = CONG_CONFIG.actualLeaveCodes, out = [];
     var days = []; for (var d = winFrom; d <= winTo; d = cong_shiftIso_(d, 1, tz)) days.push(d);
     crew.forEach(function (p) {
-      var raw = p._raw || {};
       days.forEach(function (iso) {
-        if (!cong_employedOn_(raw, iso, tz)) return;
-        var code = adjust[iso + '|' + p.crewId], src = 'sua';
-        if (!code) {
-          var l = (leavesBy[p.crewId] || []).filter(function (x) { return x.from <= iso && iso <= x.to; })[0];
-          if (l) { code = l.type; src = 'don'; }
-        }
-        if (!code) {
-          var t = trips[iso];
-          if (t && t.locked) { code = t.assigned[p.crewId] ? 'NĐ' : (p.shipCode && t.selected.indexOf(p.shipCode) < 0 ? 'X' : 'P'); src = 'chuyen'; }
-        }
-        if (code && leaveCodes.indexOf(code) >= 0) out.push({ date: cong_date_(iso, tz), crewId: p.crewId, code: code, codeName: names[code] || code, source: src });
+        var r = cong_attCode_(idx, iso, p, tz);
+        if (r && leaveCodes.indexOf(r.code) >= 0) out.push({ date: cong_date_(iso, tz), crewId: p.crewId, code: r.code, codeName: names[r.code] || r.code, source: r.src });
       });
     });
     return out;
@@ -351,6 +326,96 @@ function cong_readJsonTable_(ss, sheetName) {
   }).map(function (r) {
     return { id: String(r.id || '').trim(), label: r.label, j: cong_parseJson_(r.json, {}) || {} };
   });
+}
+
+/**
+ * BẢNG CÔNG — chỉ số tra cứu (giống attendanceIndex của hệ thống nhân sự).
+ * adjust: SuaCong; leaves: BaoNghi đã duyệt; trips: ChuyenNgay (người trên các tàu được chọn chạy).
+ */
+function cong_attIndex_(ns, tz) {
+  var adjust = {};
+  cong_readJsonTable_(ns, 'SuaCong').forEach(function (r) {
+    var parts = r.id.split('|'), j = r.j;
+    var iso = cong_iso_(j.date || parts[0], tz), pid = String(j.personId || parts[1] || '').trim();
+    if (iso && pid && j.code) adjust[iso + '|' + pid] = String(j.code).trim();
+  });
+  var leaves = {};
+  cong_readJsonTable_(ns, 'BaoNghi').forEach(function (r) {
+    var j = r.j;
+    if (String(j.status || '').toLowerCase() !== 'approved' || !j.personId) return;
+    var from = cong_iso_(j.from, tz), to = cong_iso_(j.to, tz) || from;
+    if (!from) return;
+    (leaves[j.personId] = leaves[j.personId] || []).push({ from: from, to: to, type: String(j.type || '').trim() });
+  });
+  var trips = {};
+  cong_readJsonTable_(ns, 'ChuyenNgay').forEach(function (r) {
+    var iso = cong_iso_(r.j.date || r.id, tz); if (!iso) return;
+    var assigned = {}, selected = r.j.selected || [];
+    selected.forEach(function (b) { ((r.j.boats || {})[b] || { crew: [] }).crew.forEach(function (c) { assigned[c.id] = cong_code_(b); }); });
+    trips[iso] = { locked: !!r.j.locked, selected: selected.map(cong_code_), assigned: assigned };
+  });
+  return { adjust: adjust, leaves: leaves, trips: trips };
+}
+
+/** Mã công 1 người 1 ngày. Thứ tự: sửa tay > nghỉ đã duyệt > ngày đã chốt (NĐ / X / P). p cần crewId, shipCode, _raw. */
+function cong_attCode_(idx, iso, p, tz) {
+  if (!cong_employedOn_(p._raw || {}, iso, tz)) return null;
+  var adj = idx.adjust[iso + '|' + p.crewId];
+  if (adj) return { code: adj, src: 'sua' };
+  var l = (idx.leaves[p.crewId] || []).filter(function (x) { return x.from <= iso && iso <= x.to; })[0];
+  if (l) return { code: l.type, src: 'don' };
+  var t = idx.trips[iso];
+  if (!t || !t.locked) return null;
+  if (t.assigned[p.crewId]) return { code: 'NĐ', src: 'chuyen', boat: t.assigned[p.crewId] };
+  return { code: p.shipCode && t.selected.indexOf(p.shipCode) < 0 ? 'X' : 'P', src: 'chuyen' };
+}
+
+/** Bảng công 1 tháng (yyyy-MM) cho người dùng, đã lọc theo phạm vi tàu. Không gửi lý do sửa công / nghỉ. */
+function cong_timesheet_(user, req) {
+  var role = ROLES[user.role];
+  if (!role || !role.leave) return { ok: false, error: 'Bạn không có quyền xem bảng công.' };
+  var month = String(req.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'Tháng không hợp lệ.' };
+  var tz = Session.getScriptTimeZone();
+  var todayIso = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd');
+  var y = Number(month.slice(0, 4)), m = Number(month.slice(5, 7));
+  var n = new Date(Date.UTC(y, m, 0)).getUTCDate(), days = [];
+  for (var i = 1; i <= n; i++) days.push(month + '-' + ('0' + i).slice(-2));
+  var ns = SpreadsheetApp.openById(CONG_CONFIG.nhanSuSpreadsheetId);
+  var idx = cong_attIndex_(ns, tz);
+  var scope = cong_shipsList_(user.ships);
+  if (role.needShips && !scope.length) scope = ['__NONE__'];
+  var shipOrder = {};
+  cong_readJsonTable_(ns, 'Tau').forEach(function (r, k) { shipOrder[cong_code_(r.id)] = Number(r.j.order) || (100 + k); });
+  var RANK = ['thuyền trưởng', 'thuyền phó', 'máy trưởng', 'máy phó', 'thợ máy', 'thủy thủ', 'phục vụ'];
+  var rows = [];
+  cong_readJsonTable_(ns, 'ThuyenVien').forEach(function (r) {
+    var j = r.j, p = { crewId: r.id, shipCode: cong_code_(j.boatId), _raw: { employmentStatus: j.employmentStatus, terminationDate: j.terminationDate } };
+    if (scope.length && scope.indexOf(p.shipCode) < 0) return;
+    var codes = [], moved = {}, edited = [], any = false;
+    days.forEach(function (iso, k) {
+      var c = cong_attCode_(idx, iso, p, tz);
+      codes.push(c ? c.code : '');
+      if (c) any = true;
+      if (c && c.src === 'sua') edited.push(k + 1);
+      if (c && c.boat && c.boat !== p.shipCode) moved[k + 1] = c.boat;
+    });
+    var working = (j.employmentStatus || 'working') === 'working';
+    if (!working && !any) return;
+    rows.push({ crewId: r.id, fullName: j.name || r.label, shipCode: p.shipCode, position: j.primaryRole || '', order: Number(j.order) || 999,
+      codes: codes, moved: moved, edited: edited });
+  });
+  rows.sort(function (a, b) {
+    var sa = shipOrder[a.shipCode] || 999, sb = shipOrder[b.shipCode] || 999;
+    if (sa !== sb) return sa - sb;
+    var ra = RANK.indexOf(String(a.position).toLowerCase()), rb = RANK.indexOf(String(b.position).toLowerCase());
+    ra = ra < 0 ? 99 : ra; rb = rb < 0 ? 99 : rb;
+    return ra - rb || a.order - b.order || String(a.fullName).localeCompare(String(b.fullName), 'vi');
+  });
+  rows.forEach(function (r) { delete r.order; });
+  var drafts = days.filter(function (iso) { return iso <= todayIso && !(idx.trips[iso] && idx.trips[iso].locked); }).map(function (iso) { return Number(iso.slice(8)); });
+  cong_log_(user.username, 'timesheet', month);
+  return { ok: true, month: month, days: n, today: todayIso, drafts: drafts, rows: rows, codeNames: CONG_CONFIG.codeNames, codeOrder: CONG_CONFIG.codeOrder };
 }
 
 /** Cột deleted: trống / 0 / false / không = còn; còn lại (TRUE, 1, ngày giờ xóa...) = đã xóa. */
