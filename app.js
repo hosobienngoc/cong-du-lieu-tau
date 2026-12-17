@@ -1471,18 +1471,23 @@
     nhansu: ['Thuyền viên, chuyến, lịch nghỉ', 'Thông tin cá nhân đầy đủ', 'Không xem giấy tờ tàu'],
     tau: ['Chỉ các tàu được gán', 'Giấy tờ, thuyền viên, chuyến, lịch nghỉ', 'Chỉ thấy số điện thoại, không thấy CCCD/hợp đồng']
   };
-  function roleLabel(k) { var r = state.roles.filter(function (x) { return x.key === k; })[0]; return r ? r.label : k; }
+  // Danh sách vai trò dự phòng (giống ROLES trong Apps Script) để form luôn có vai trò, kể cả khi máy chủ chưa trả về.
+  var ACC_ROLES = [{ key: 'admin', label: 'Quản trị hệ thống' }, { key: 'quanly', label: 'Ban quản lý' }, { key: 'giayto', label: 'Phụ trách giấy tờ' },
+    { key: 'nhansu', label: 'Phụ trách nhân sự' }, { key: 'tau', label: 'Thuyền trưởng / Tàu', needShips: true }];
+  function accRoles() { return state.roles && state.roles.length ? state.roles : ACC_ROLES; }
+  function accRoleLabel(k) { var r = accRoles().filter(function (x) { return x.key === k; })[0]; return r ? r.label : k; }
   function loadUsers() {
     var p = session.demo ? Promise.resolve(JSON.parse(JSON.stringify(window.DEMO_USERS))) : api('users.list');
-    return p.then(function (r) { state.users = r.users || []; state.roles = r.roles || []; render(); }).catch(function (e) { state.users = []; state.errors = [e.message]; render(); });
+    return p.then(function (r) { state.users = r.users || []; state.roles = r.roles || []; state.usersError = ''; render(); }).catch(function (e) { if (e.code === 'AUTH') { logout(e.message); return; } state.users = null; state.usersError = e.message; render(); });
   }
   pages.users = function () {
     if (!can('users')) return pageHead('Không có quyền') + '<div class="panel"><div class="empty">Trang này chỉ dành cho quản trị viên.</div></div>';
+    if (!state.users && state.usersError) return pageHead('Tài khoản & phân quyền') + '<div class="panel"><div class="empty err-text">Không tải được danh sách tài khoản: ' + esc(state.usersError) + '<div style="margin-top:12px"><button type="button" class="btn" data-users-retry>Thử lại</button></div></div></div>';
     if (!state.users) { loadUsers(); return pageHead('Tài khoản & phân quyền') + '<div class="panel"><div class="empty">Đang tải danh sách tài khoản…</div></div>'; }
     var rows = state.users.map(function (u) {
       return { cells: [
         { html: '<div class="person"><span class="avatar">' + initials(u.name || u.username) + '</span><div><b>' + esc(u.name) + '</b><div class="sub">' + esc(u.username) + '</div></div></div>', v: u.name },
-        '<span class="badge brand plain">' + esc(roleLabel(u.role)) + '</span>',
+        '<span class="badge brand plain">' + esc(accRoleLabel(u.role)) + '</span>',
         u.ships && u.ships.length ? esc(u.ships.join(', ')) : '<span class="muted">Tất cả tàu</span>',
         u.active ? (u.mustChange ? '<span class="badge warn">Chờ đổi mật khẩu</span>' : '<span class="badge ok">Hoạt động</span>') : '<span class="badge muted">Đã khóa</span>',
         { html: esc(u.lastLogin || '—'), cls: 'nowrap' },
@@ -1491,7 +1496,7 @@
           (u.username !== session.user.username ? '<button type="button" class="icon-btn sm danger-text" title="Xóa" data-user-del="' + esc(u.username) + '">' + icon('trash') + '</button>' : '') + '</div>', cls: 'num' }
       ] };
     });
-    var roles = '<div class="role-cards">' + state.roles.map(function (r) {
+    var roles = '<div class="role-cards">' + accRoles().map(function (r) {
       return '<div class="role-card"><b>' + esc(r.label) + '</b><ul>' + (ROLE_INFO[r.key] || []).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></div>';
     }).join('') + '</div>';
     return pageHead('Tài khoản & phân quyền', state.users.length + ' tài khoản' + (session.demo ? ' · chế độ xem thử, thay đổi không được lưu' : ''), null,
@@ -1539,15 +1544,19 @@
     openDialog('<h2>' + (isNew ? 'Thêm tài khoản' : 'Sửa tài khoản') + '</h2>' +
       '<label class="field">Tên đăng nhập<input class="input" name="username" value="' + esc(u.username) + '"' + (isNew ? '' : ' readonly') + ' placeholder="vd: tau.t18" autocomplete="off"></label>' +
       '<label class="field">Họ tên / tên hiển thị<input class="input" name="name" value="' + esc(u.name) + '"></label>' +
-      '<label class="field">Vai trò<select name="role">' + state.roles.map(function (r) { return '<option value="' + r.key + '"' + (r.key === u.role ? ' selected' : '') + '>' + esc(r.label) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="field">Vai trò <span class="hint">Chọn một vai trò, quyền xem đi kèm hiện bên dưới mỗi vai trò.</span><div class="role-picks">' + accRoles().map(function (r) {
+        return '<label class="role-pick"><input type="radio" name="role" value="' + esc(r.key) + '"' + (r.key === u.role ? ' checked' : '') + '><span><b>' + esc(r.label) + '</b><small>' + esc((ROLE_INFO[r.key] || []).join(' · ')) + '</small></span></label>';
+      }).join('') + '</div></div>' +
       '<div class="field">Phạm vi tàu <span class="hint">Không chọn = tất cả tàu. Vai trò "Thuyền trưởng / Tàu" bắt buộc chọn.</span><div class="ship-picks">' +
         state.ships.map(function (s) { return '<label><input type="checkbox" name="ships" value="' + esc(s.shipCode) + '"' + (u.ships.indexOf(s.shipCode) >= 0 ? ' checked' : '') + '>' + esc(s.shipCode) + '</label>'; }).join('') + '</div></div>' +
       '<label class="check-row"><input type="checkbox" name="active"' + (u.active ? ' checked' : '') + '> Cho phép đăng nhập</label>' +
       '<div class="form-error"></div><div class="dialog-actions"><button class="btn" value="cancel" formnovalidate>Hủy</button><button class="btn primary" value="save">' + (isNew ? 'Tạo tài khoản' : 'Lưu') + '</button></div>',
       function (form) {
         var f = form.elements;
-        var data = { username: f.namedItem('username').value.trim().toLowerCase(), name: f.namedItem('name').value.trim(), role: f.namedItem('role').value,
+        var data = { username: f.namedItem('username').value.trim().toLowerCase(), name: f.namedItem('name').value.trim(), role: (form.querySelector('[name=role]:checked') || {}).value || '',
           ships: Array.prototype.slice.call(form.querySelectorAll('[name=ships]:checked')).map(function (x) { return x.value; }), active: f.namedItem('active').checked };
+        if (!data.role) throw new Error('Vui lòng chọn vai trò cho tài khoản.');
+        if (data.role === 'tau' && !data.ships.length) throw new Error('Vai trò "Thuyền trưởng / Tàu" cần chọn ít nhất một tàu.');
         if (!/^[a-z0-9._-]{3,32}$/.test(data.username)) throw new Error('Tên đăng nhập 3–32 ký tự, chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang.');
         if (session.demo) {
           var ex = state.users.filter(function (x) { return x.username === data.username; })[0];
@@ -1774,6 +1783,7 @@
       if (pd.getMonth() !== state.cal.m) { state.cal.y = pd.getFullYear(); state.cal.m = pd.getMonth(); }
       rerenderCalendar(); return;
     }
+    if (e.target.closest('[data-users-retry]')) { state.usersError = ''; render(); return; }
     if (e.target.closest('[data-user-new]')) { userForm(null); return; }
     var ue = e.target.closest('[data-user-edit]');
     if (ue) { userForm(JSON.parse(JSON.stringify(state.users.filter(function (u) { return u.username === ue.getAttribute('data-user-edit'); })[0]))); return; }
